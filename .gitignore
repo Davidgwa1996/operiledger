@@ -1,0 +1,41 @@
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# JavaScript
+node_modules/
+dist/
+coverage/
+
+# Local databases
+*.sqlite3
+
+# Confidential business information
+backups/
+exports/
+media/
+uploads/
+*.dump
+*.backup
+*.sql.gz
+
+# Test output
+test-results/
+playwright-report/
+
+# Operating system
+.DS_Store
+Thumbs.db
