@@ -1,0 +1,11 @@
+{
+  "name": "operiledger-deployment",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node check.mjs"
+  },
+  "dependencies": {
+    "railway": "3.20.3"
+  }
+}

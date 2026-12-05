@@ -1,0 +1,13 @@
+# Security validation
+
+The local preview listens on IPv4 loopback. The fictional accounts begin with unusable passwords. First activation requires an interactive private terminal and records an audit event. Passwords never appear in command arguments. The owner confirms a TOTP code before activation commits. Repeating the seed or activation preserves existing credentials. The isolated integration test signs in as both roles and verifies the owner's MFA challenge.
+
+The evidence tests exercise same-tenant authorisation for purchase, expense, claim and investigation records. Receipt-allocation changes require a different authorised reviewer from the payment reporter. Database triggers preserve original allocations, refuse unsupported refund promises and cap subsequent customer and supplier payments. The usual recent-authentication and CSRF checks apply to the HTTP commands. Independent security review and deployed proxy, TLS and recovery validation remain release gates.
+
+The web process accepts same-origin session requests. Access resolves from the authenticated user's approved membership, current session version and business. Employees receive an explicit field allowlist. Privileged sessions require MFA. Recovery codes are hashed, TOTP secrets are encrypted, and a membership change invalidates earlier sessions. CSRF middleware covers unsafe requests. API responses carry no-store headers and request IDs.
+
+The accounts PostgreSQL suite passed 14 tests on 4 December 2026. It exercised actual password hashing, MFA and recovery replay rejection, invitation handling, membership and original owner restrictions. Django production deployment checks ran with explicit synthetic HTTPS settings and returned zero issues. The Python runtime and frontend dependency scans reported zero known advisories on this run.
+
+Financial commands scope object lookup to the current tenant. Composite keys and database constraints guard tenant relationships. A deferred trigger verifies sealed journal balance at transaction commit. Immutable tables reject updates and deletes. Runtime database credentials in production must have no ownership, DDL, role-administration, truncate or bypass privileges. Migration credentials belong in a separately controlled job.
+
+Keep session and field encryption secrets in the secret manager. Store recovery material separately from backups. The owner approves retention and export authorisation. External infrastructure administrators retain privileged access. Independent security review, restricted-role verification, evidence/exports, production proxy/TLS, physical devices and real recovery remain release gates.

@@ -1,0 +1,6 @@
+-r requirements.in
+pytest
+pytest-django
+hypothesis
+ruff
+pip-audit

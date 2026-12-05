@@ -1,0 +1,41 @@
+name: Verify OperiLedger
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check source coverage and generate local secrets
+        run: |
+          python3 scripts/check_trace.py
+          python3 scripts/init_local.py
+      - name: Build the test and development images
+        run: docker compose build tools verify app
+      - name: Verify migrations and application
+        run: |
+          docker compose run --rm tools ruff check .
+          docker compose run --rm tools python manage.py makemigrations --check --dry-run
+          docker compose run --rm tools python manage.py migrate --noinput
+          docker compose run --rm verify python -m pytest -q
+          docker compose run --rm -e DJANGO_SETTINGS_MODULE=config.settings.production -e DJANGO_ALLOWED_HOSTS=app.example.test -e DJANGO_CSRF_TRUSTED_ORIGINS=https://app.example.test tools python manage.py check --deploy --fail-level WARNING
+      - name: Check Python dependencies against advisories
+        run: docker run --rm operiledger-tools:local pip-audit --no-deps --disable-pip -r requirements-dev.txt
+      - name: Check browser application
+        run: |
+          docker build --target frontend -t operiledger-web-checks .
+          docker run --rm operiledger-web-checks npm run lint
+          docker run --rm operiledger-web-checks npm run typecheck
+          docker run --rm operiledger-web-checks npm run test -- --maxWorkers=1
+          docker run --rm operiledger-web-checks npm audit --audit-level=moderate
+      - name: Exercise the first milestone in Chromium
+        run: docker compose -f compose.yaml -f compose.e2e.yaml run --rm --build browser
+      - name: Build restricted runtime
+        run: docker build --target production -t operiledger-production-check .

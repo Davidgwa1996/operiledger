@@ -1,0 +1,12 @@
+target-version = "py313"
+line-length = 120
+
+[lint]
+# Docker Desktop's Windows bind mount presents every source file as executable.
+ignore = ["EXE002"]
+
+[lint.per-file-ignores]
+# Django consumes these mutable configuration lists as schema metadata.
+"**/migrations/*.py" = ["RUF012"]
+"**/models.py" = ["RUF012"]
+"**/posting_guards.py" = ["RUF012"]

@@ -37,5 +37,10 @@ test-results/
 playwright-report/
 
 # Operating system
+Microsoft/Windows/PowerShell/ModuleAnalysisCache
+debug.log
+.hypothesis/
+.vite/
+backend/staticfiles/
 .DS_Store
 Thumbs.db

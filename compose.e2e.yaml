@@ -1,0 +1,19 @@
+services:
+  browser:
+    build:
+      context: .
+      dockerfile: frontend/e2e/Dockerfile
+    depends_on:
+      test-db:
+        condition: service_healthy
+    networks: [test-only]
+    volumes:
+      - ./frontend/e2e:/work/frontend/e2e:ro
+      - ./frontend/playwright.config.ts:/work/frontend/playwright.config.ts:ro
+      - ./scripts/e2e_server.py:/work/scripts/e2e_server.py:ro
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.test
+      OPERILEDGER_TEST_HOST: test-db
+      OPERILEDGER_TEST_PASSWORD: ${OPERILEDGER_TEST_PASSWORD:?Run scripts/init-local.ps1}
+    init: true
+    shm_size: 512m

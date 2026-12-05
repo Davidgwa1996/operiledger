@@ -1,0 +1,51 @@
+import time
+
+from django.core.exceptions import PermissionDenied
+from django.db import connection
+
+from .models import Membership
+
+EMPLOYEE_PERMISSIONS = frozenset({"sales", "claims", "messages", "shifts", "observations"})
+MANAGER_GRANTS = frozenset({
+    "inventory", "reports", "expenses", "approve_expenses", "reconcile", "investigations",
+    "employees", "corrections", "periods", "cycles", "exports", "credit", "settings", "discounts",
+})
+
+
+def permissions_for(member):
+    if member.role == Membership.Role.OWNER and member.business.owner_id == member.user_id:
+        return EMPLOYEE_PERMISSIONS | MANAGER_GRANTS
+    if member.role == Membership.Role.MANAGER:
+        return EMPLOYEE_PERMISSIONS | (MANAGER_GRANTS & set(member.permissions))
+    if member.role == Membership.Role.EMPLOYEE:
+        return EMPLOYEE_PERMISSIONS
+    return frozenset()
+
+
+def can(member, permission):
+    return member.status == Membership.Status.APPROVED and permission in permissions_for(member)
+
+
+def require(request, permission=None, recent=False):
+    if not request.user.is_authenticated or not request.user.is_active:
+        raise PermissionDenied("Sign in to continue.")
+    members = Membership.objects.select_related("business", "user")
+    if connection.in_atomic_block:
+        members = members.select_for_update(of=("self",), no_key=True)
+    member = members.filter(
+        pk=request.session.get("membership_id"), user_id=request.user.pk,
+        user__is_active=True, status=Membership.Status.APPROVED,
+    ).first()
+    if not member or member.session_version != request.session.get("membership_version"):
+        raise PermissionDenied("Sign in with an approved account.")
+    privileged = member.role in (Membership.Role.OWNER, Membership.Role.MANAGER)
+    if privileged and (not member.user.totp_confirmed or not request.session.get("mfa_verified_at")):
+        raise PermissionDenied("Authenticator verification is required.")
+    if member.role == Membership.Role.OWNER and member.business.owner_id != member.user_id:
+        raise PermissionDenied("Original owner verification failed.")
+    if permission and not can(member, permission):
+        raise PermissionDenied("Your account does not have this permission.")
+    verified_at = request.session.get("mfa_verified_at" if privileged else "reauth_at", 0)
+    if recent and not (0 <= time.time() - verified_at <= 600):
+        raise PermissionDenied("Confirm your identity again to continue.")
+    return member

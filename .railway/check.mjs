@@ -1,0 +1,21 @@
+import assert from "node:assert/strict";
+import { createRailwayContext, project } from "railway/iac";
+import configuration from "./railway.ts";
+
+const definition = await configuration(createRailwayContext({ environment: "staging" }), project);
+const resources = definition.resources.flat();
+assert.equal(resources.length, 2);
+const app = resources.find((resource) => resource.name === "app");
+const db = resources.find((resource) => resource.name === "postgres");
+assert.equal(app.type, "service");
+assert.equal(app.build.builder, "DOCKERFILE");
+assert.equal(app.deploy.numReplicas, 1);
+assert.equal(app.deploy.healthcheckPath, "/health/ready");
+assert.deepEqual(app.variables.DATABASE_URL, { type: "sharedReference", name: "OPERILEDGER_RUNTIME_DATABASE_URL" });
+assert.equal(Object.hasOwn(app.variables, "MIGRATION_DATABASE_URL"), false);
+assert.equal(db.type, "database");
+assert.equal(db.engine, "postgres");
+assert.match(db.image, /postgres-ssl:16@sha256:[a-f0-9]{64}$/);
+assert.equal(db.defaultMountPath, "/var/lib/postgresql/data");
+assert.equal(db.networking?.tcpProxies, undefined);
+console.log("Validated the application and PostgreSQL 16 declarations, runtime credential reference and readiness check.");
