@@ -98,7 +98,7 @@ export function SaleForm({session, products, pending, onPending, onRefresh, onli
     {unknown && !pending.payload && <button className="secondary" onClick={() => {onPending(undefined);reset();}}>I checked my sales. Start a new sale</button>}</section>;
   if (!products.length) return <section className="panel empty"><h2>No active products</h2><p>An authorised inventory user can add a product before sales begin.</p></section>;
   return <form className="panel sale-form narrow" onSubmit={submit}>
-    <h2>Sale items</h2>{rows.map((row, i) => <div className="sale-row" key={i}>
+    <div className="ol-sale-guide" aria-label="How to record a sale"><span><b>1.</b> Choose item</span><span><b>2.</b> Enter quantity</span><span><b>3.</b> Choose payment</span><span><b>4.</b> Confirm</span></div><h2>Sale items</h2>{rows.map((row, i) => <div className="sale-row" key={i}>
       <label>{i === 0 ? "Product" : "Product " + (i+1)}<select required value={row.product_id} onChange={e => setItems(items.map((it,j) => j===i ? {...it,product_id:e.target.value}:it))}>
         <option value="">Choose a product</option>{products.map(p=><option key={p.id} value={p.id}>{p.name} · {p.sku}</option>)}</select></label>
       {row.product && <small>{money(row.product.price, currency)} / {row.product.unit}{row.product.tracks_stock ? " · Available " + decimalText(row.product.available ?? "0") + " " + row.product.unit : " · Service"}</small>}

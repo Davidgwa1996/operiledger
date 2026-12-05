@@ -46,7 +46,7 @@ export default function ManagementOverview({session, day}: {session: Session; da
   const chart = pnl ? [
     ["Net revenue", pnl.net_revenue], ["Cost of sales", pnl.cogs],
     ["Operating expenses", pnl.operating_expenses], ["Operating profit", pnl.operating_profit],
-  ].map(([label, value]) => ({label, display: money(value!, currency), value: Number(value)})) : [];
+  ].filter(([, value])=>value != null).map(([label, value]) => ({label, display: money(value!, currency), value: Number(value)})) : [];
   const work: Figure[] = [];
   if (m?.pending_claims !== undefined) work.push({label: "Pending claims", value: String(m.pending_claims), href: "/expenses"});
   if (m?.unresolved_investigations !== undefined) work.push({label: "Open investigations", value: String(m.unresolved_investigations), href: "/investigations"});
@@ -55,6 +55,7 @@ export default function ManagementOverview({session, day}: {session: Session; da
   return <section className="period-overview" aria-label="Management performance"><div className="panel">
     <div className="panel-heading"><h2>Financial performance</h2><Link className="inline-link" to={"/reports?" + search}>Open statements</Link></div>
     <ReportPeriod day={day} start={start} end={end} onChange={(from, through) => {setStart(from); setEnd(through);}}/>
+    {valid && !query.isError && pnl && <div className="ol-financial-summary" aria-label="Selected period totals">{[{label:"Sales after discounts",value:pnl.net_revenue,detail:"Money earned from sales",tone:"blue"},{label:"Cost of items sold",value:pnl.cogs,detail:"Buying and acquisition costs",tone:"amber"},{label:"Operating costs",value:pnl.operating_expenses,detail:"Costs of running the business",tone:"violet"},{label:"Operating profit or loss",value:pnl.operating_profit,detail:"Before applicable finance costs and tax",tone:pnl.operating_profit?.startsWith("-") ? "ol-loss":"green"}].map(item=><div key={item.label} className={"ol-financial-total "+item.tone}><span>{item.label}</span><strong>{item.value == null ? "Unavailable" : money(item.value,currency)}</strong><small>{item.detail}</small></div>)}</div>}
     {!valid ? <p role="alert">Choose an ordered date range.</p> : query.error ? <p role="alert">{errorMessage(query.error)}</p> :
       !financial ? <p role="status">Loading posted figures…</p> : <div className="financial-chart" aria-label={"Posted performance in " + currency}>
         <ResponsiveContainer width="100%" height="100%" minWidth={0}><BarChart data={chart} layout="vertical" margin={{left: 0, right: 16}}>

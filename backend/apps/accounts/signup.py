@@ -1,6 +1,9 @@
 """Self-service owner registration, independent of employee invitations."""
+import hmac
 import json
 import secrets
+from datetime import UTC, datetime, timedelta
+from time import time
 from urllib.request import Request, urlopen
 
 import pyotp
@@ -18,7 +21,7 @@ from apps.catalog.units import seed
 
 from .factors import audit, consume_totp, digest, recovery_codes
 from .http import endpoint, payload, string
-from .models import Membership, User
+from .models import AuthThrottle, Membership, User
 from .throttle import allow_attempt
 from .views import limited
 
@@ -51,18 +54,62 @@ def require_signup(request):
 
 
 def send_verification(email, token):
-    # A fixed HTTPS endpoint, not a user-supplied URL; never log tokens or API keys.
-    body = json.dumps({"from": settings.OWNER_SIGNUP_FROM, "to": [email],
-                       "subject": "Verify your OperiLedger email",
-                       "text": "Paste this code into the OperiLedger registration form within 20 minutes.\n\n" + token +
-                       "\n\nIf you did not request it, ignore this email."}).encode()
-    request = Request("https://api.resend.com/emails", data=body, method="POST", headers={
-        "Authorization": "Bearer " + settings.OWNER_SIGNUP_EMAIL_KEY, "Content-Type": "application/json",
-        "User-Agent": "OperiLedger/1.0",
-    })
+    # Fixed HTTPS endpoints. Never log credentials, recipient or verification code.
+    subject = "Your OperiLedger verification code"
+    text = (f"Your OperiLedger code is: {token}\n\n"
+            "Enter it in the same browser within 20 minutes. Do not share it.\n"
+            "If you did not request this code, ignore this email.")
+    headers = {"Content-Type": "application/json", "User-Agent": "OperiLedger/1.1"}
+    if settings.OWNER_SIGNUP_PROVIDER == "brevo":
+        url = "https://api.brevo.com/v3/smtp/email"
+        headers["api-key"] = settings.OWNER_SIGNUP_EMAIL_KEY
+        body = {"sender": {"name": "OperiLedger", "email": settings.OWNER_SIGNUP_FROM},
+                "to": [{"email": email}], "subject": subject, "textContent": text}
+    elif settings.OWNER_SIGNUP_PROVIDER == "resend":
+        url = "https://api.resend.com/emails"
+        headers["Authorization"] = "Bearer " + settings.OWNER_SIGNUP_EMAIL_KEY
+        body = {"from": settings.OWNER_SIGNUP_FROM, "to": [email], "subject": subject, "text": text}
+    else:
+        raise OSError("Email provider not configured")
+    request = Request(url, data=json.dumps(body).encode(), method="POST", headers=headers)
     with urlopen(request, timeout=8) as response:
         if not 200 <= response.status < 300:
             raise OSError("Email delivery unavailable")
+
+
+def reserve_delivery():
+    # A conservative UTC-day cap across all browsers and recipients. Store the end
+    # of the day so the existing throttle cleanup cannot remove an active counter.
+    now = datetime.now(UTC)
+    end = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+    key = digest("owner-signup-delivery-day", now.date().isoformat())
+    with transaction.atomic():
+        counter, _ = AuthThrottle.objects.select_for_update().get_or_create(
+            digest=key, defaults={"window_start": end},
+        )
+        if counter.attempts >= settings.OWNER_SIGNUP_DAILY_LIMIT:
+            return False
+        counter.attempts += 1
+        counter.save(update_fields=["attempts"])
+    return True
+
+
+def generate_email_code():
+    return f"{secrets.randbelow(1000000):06d}"
+
+
+def email_code_digest(email, nonce, code):
+    return digest("owner-email-code", f"{email}:{nonce}:{code}")
+
+
+def check_verification(request, email, token):
+    if mode() == "local":
+        return verified_email(token) == email
+    challenge = request.session.get("owner_signup_challenge", {})
+    if (challenge.get("email") != email or challenge.get("expires", 0) <= time()
+            or len(token) != 6 or not token.isascii() or not token.isdigit()):
+        return False
+    return hmac.compare_digest(challenge["hash"], email_code_digest(email, challenge["nonce"], token))
 
 
 @endpoint("GET")
@@ -76,13 +123,25 @@ def start(request):
     data = payload(request, ("email",))
     email = string(data, "email", 254).lower()
     validate_email(email)
-    if not allow_attempt(request, "owner-signup-start:" + email):
+    if not allow_attempt(request, "owner-signup-start:" + email, account_limit=3):
         return limited()
     if mode() == "email":
+        if not reserve_delivery():
+            return JsonResponse({"detail": "Today's registration email limit has been reached. Try tomorrow."}, status=429)
+        # One short-lived challenge per browser; resending invalidates the previous one.
+        code = generate_email_code()
+        nonce = secrets.token_urlsafe(24)
+        request.session.pop("owner_signup_proof", None)
+        request.session.pop("owner_signup_factor", None)
+        request.session.pop("owner_signup_challenge", None)
         try:
-            send_verification(email, issue_token(email))
+            send_verification(email, code)
         except OSError:
             return JsonResponse({"detail": "Verification delivery is temporarily unavailable. Try again later."}, status=503)
+        request.session["owner_signup_challenge"] = {
+            "email": email, "nonce": nonce, "hash": email_code_digest(email, nonce, code),
+            "expires": int(time()) + TOKEN_AGE,
+        }
     return JsonResponse({"status": "verification_requested"})
 
 
@@ -91,11 +150,11 @@ def enroll(request):
     require_signup(request)
     data = payload(request, ("email", "token"))
     email = string(data, "email", 254).lower()
-    if not allow_attempt(request, "owner-signup-enroll:" + email):
+    if not allow_attempt(request, "owner-signup-enroll:" + email, account_limit=5):
         return limited()
     token = string(data, "token", 2048)
-    if verified_email(token) != email:
-        raise ValidationError("Verification code does not match this email.")
+    if not check_verification(request, email, token):
+        raise ValidationError("Verification code is incorrect or expired. Use the latest code in the same browser.")
     if User.objects.filter(email__iexact=email).exists():
         raise ValidationError("An account already exists. Sign in or use account recovery.")
     secret = pyotp.random_base32()
@@ -113,7 +172,7 @@ def finish(request):
     if not allow_attempt(request, "owner-signup-finish:" + email):
         return limited()
     token = string(data, "token", 2048)
-    if verified_email(token) != email or request.session.get("owner_signup_proof") != digest("owner-signup", token):
+    if not check_verification(request, email, token) or request.session.get("owner_signup_proof") != digest("owner-signup", token):
         raise ValidationError("Verify your email in this browser before creating the account.")
     pending = request.session.get("owner_signup_factor")
     if not pending:
@@ -143,4 +202,5 @@ def finish(request):
         raise ValidationError("Account creation conflicted with an existing record. Sign in or contact support.") from exc
     request.session.pop("owner_signup_proof", None)
     request.session.pop("owner_signup_factor", None)
+    request.session.pop("owner_signup_challenge", None)
     return JsonResponse({"status": "created", "recovery_codes": codes}, status=201)

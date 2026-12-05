@@ -57,8 +57,8 @@ export function Auth({ onLogin }: {onLogin: (session: Session) => void}) {
   return <main className="auth-screen ol-entry"><div className="auth-intro ol-intro"><Brand/>
     <motion.div initial={reduce?false:{opacity:0,y:12}} animate={{opacity:1,y:0}} transition={{duration:.35}} className="ol-hero-copy">
       <span className="ol-eyebrow"><span/> YOUR BUSINESS. CONNECTED.</span>
-      <h1>Run your business.<br/><em>Not your paperwork.</em></h1><p>Sales, stock, expenses and verified collections — one accountable workspace, wherever you work.</p>
-      <div className="ol-feature-grid">{[{Icon:Boxes,label:"Inventory",detail:"Know what's in stock"},{Icon:ChartNoAxesCombined,label:"Performance",detail:"Understand your profit"},{Icon:Wallet,label:"Payments",detail:"Reconcile collections"},{Icon:Users,label:"Your team",detail:"Control access"}].map(({Icon,label,detail})=><div key={label}><Icon size={21}/><strong>{label}</strong><small>{detail}</small></div>)}</div>
+      <h1>Record sales. Track stock.<br/><em>Know your profit.</em></h1><p>See what you sell, what you spend and what money you receive — all in one place.</p>
+      <div className="ol-feature-grid">{[{Icon:Boxes,label:"Inventory",detail:"Know what's in stock"},{Icon:ChartNoAxesCombined,label:"Profit",detail:"See what your business earns"},{Icon:Wallet,label:"Payments",detail:"Check money received"},{Icon:Users,label:"Your team",detail:"Give staff the right access"}].map(({Icon,label,detail})=><div key={label}><Icon size={21}/><strong>{label}</strong><small>{detail}</small></div>)}</div>
       <a className="ol-discover" href="/welcome">Explore OperiLedger <ArrowRight size={15}/></a>
     </motion.div><div className="ol-trust"><ShieldCheck size={19}/><span>Role-based access · Traceable financial records</span></div></div>
   <section className="auth-panel ol-auth-panel"><div className="form-card ol-form-card">
@@ -69,14 +69,14 @@ export function Auth({ onLogin }: {onLogin: (session: Session) => void}) {
       <button onClick={() => {if (completed) onLogin(completed); else setCodes([]);}}>I have saved my codes</button></> :
       <form onSubmit={submit}>
         {mode !== "join" && <label>Email<input type="email" autoComplete="username" required readOnly={challenge} {...register("email")} /></label>}
-        {mode === "join" && <><label>Invitation token<input required autoComplete="off" {...register("token")}/></label><label>Your name<input required autoComplete="name" {...register("name")}/></label></>}
+        {mode === "join" && <><p className="ol-help">Ask your business owner for an invitation code. You can sign in after they approve your account.</p><label>Invitation token<input required autoComplete="off" {...register("token")}/></label><label>Your name<input required autoComplete="name" {...register("name")}/></label></>}
         {mode !== "recover" && <label>Password<input type="password" autoComplete={mode === "join" ? "new-password" : "current-password"} required readOnly={challenge} {...register("password")}/></label>}
         {mode === "recover" && <><label>Recovery code<input required autoComplete="off" {...register("recovery_code")}/></label><label>New password<input type="password" required autoComplete="new-password" {...register("new_password")}/></label></>}
         {secret && <div className="notice">Add this setup key to your authenticator, then enter its code.<code className="token">{secret}</code></div>}
         {(challenge || mode === "recover") && <label>{challenge ? "Authentication code" : "Authentication code (if enrolled)"}<input required={challenge} autoComplete="one-time-code" {...register("code")}/></label>}
         <button disabled={isSubmitting}>{isSubmitting ? "Please wait…" : challenge ? "Verify and sign in" : mode === "login" ? "Sign in" : mode === "join" ? "Request access" : "Recover account"}<ArrowRight size={16}/></button>
       </form>}
-    {!codes.length && mode==="login" && !challenge && <div className="ol-new-business"><Building2 size={23}/><div><strong>New to OperiLedger?</strong><p>Set up a business workspace of your own.</p></div><button type="button" className="secondary" onClick={()=>switchMode("signup")}>Create a business <ArrowRight size={15}/></button></div>}
+    {!codes.length && mode==="login" && !challenge && <div className="ol-new-business"><Building2 size={23}/><div><strong>New to OperiLedger?</strong><p>New owner? Create your own business account here.</p></div><button type="button" className="secondary" onClick={()=>switchMode("signup")}>Create a business <ArrowRight size={15}/></button></div>}
     {!codes.length && <div className="auth-links">{mode === "login" && !challenge ? <><button className="text-button" onClick={() => switchMode("join")}>Use an invitation</button><button className="text-button" onClick={() => switchMode("recover")}>Recover account</button></> : <button className="text-button" onClick={() => switchMode("login")}>Back to sign in</button>}</div>}
   </> }
   </div></section></main>;

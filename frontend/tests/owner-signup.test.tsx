@@ -33,3 +33,18 @@ it("verifies email before requesting credentials and saves recovery codes",async
   expect(JSON.parse(fetcher.mock.calls[3][1].body)).toMatchObject({email:"owner@example.test",token:"signed-proof",business_name:"Test Shop"});
   await user.click(screen.getByRole("button",{name:/I have saved my codes/}));expect(back).toHaveBeenCalledOnce();
 });
+
+it("accepts a six-digit email code and can request a replacement",async()=>{
+  const fetcher=vi.fn().mockResolvedValueOnce(json({mode:"email"})).mockResolvedValueOnce(json({status:"verification_requested"})).mockResolvedValueOnce(json({status:"verification_requested"})).mockResolvedValueOnce(json({enrollment_secret:"SYNTHETICKEY"}));
+  vi.stubGlobal("fetch",fetcher);mount();const user=userEvent.setup();
+  await user.type(await screen.findByLabelText("Email address"),"owner@example.test");
+  await user.click(screen.getByRole("button",{name:"Continue"}));
+  await user.type(await screen.findByLabelText("Verification code"),"123456");
+  await user.click(screen.getByRole("button",{name:"Send a new code"}));
+  expect(await screen.findByText(/A new code was requested/)).toBeInTheDocument();
+  expect(screen.getByLabelText("Verification code")).toHaveValue("");
+  await user.type(screen.getByLabelText("Verification code"),"654321");
+  await user.click(screen.getByRole("button",{name:"Verify email"}));
+  expect(await screen.findByLabelText("Full name")).toBeInTheDocument();
+  expect(JSON.parse(fetcher.mock.calls[3][1].body)).toMatchObject({email:"owner@example.test",token:"654321"});
+});

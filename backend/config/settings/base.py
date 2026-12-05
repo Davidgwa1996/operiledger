@@ -64,5 +64,7 @@ REST_FRAMEWORK = {
 
 # Owner registration is closed unless explicitly enabled by a safe environment.
 OWNER_SIGNUP_MODE = "disabled"
+OWNER_SIGNUP_DAILY_LIMIT = min(250, max(1, int(os.environ.get("OWNER_SIGNUP_DAILY_LIMIT", "240"))))
+OWNER_SIGNUP_PROVIDER = os.environ.get("OWNER_SIGNUP_PROVIDER", "resend").strip().lower()
 OWNER_SIGNUP_EMAIL_KEY = os.environ.get("OWNER_SIGNUP_EMAIL_KEY", "")
 OWNER_SIGNUP_FROM = os.environ.get("OWNER_SIGNUP_FROM", "")

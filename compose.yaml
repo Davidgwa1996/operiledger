@@ -33,7 +33,13 @@ services:
   app:
     build: {context: ., target: development}
     ports: ["127.0.0.1:${OPERILEDGER_HTTP_PORT:-8000}:8000"]
-    environment: *dev-env
+    environment:
+      <<: *dev-env
+      OWNER_SIGNUP_ENABLED: ${OWNER_SIGNUP_ENABLED:-0}
+      OWNER_SIGNUP_PROVIDER: ${OWNER_SIGNUP_PROVIDER:-brevo}
+      OWNER_SIGNUP_EMAIL_KEY: ${OWNER_SIGNUP_EMAIL_KEY:-}
+      OWNER_SIGNUP_FROM: ${OWNER_SIGNUP_FROM:-}
+      OWNER_SIGNUP_DAILY_LIMIT: ${OWNER_SIGNUP_DAILY_LIMIT:-240}
     depends_on:
       db: {condition: service_healthy}
       test-db: {condition: service_healthy}

@@ -10,6 +10,7 @@ import { Inventory, Records, Team } from "./Operations";
 import { SaleForm, type Pending } from "./SaleForm";
 import "./styles.css";
 import "./entry.css";
+import "./polish.css";
 import { Button } from "./components/ui/button";
 import { Authenticator } from "./Authenticator";
 
@@ -36,20 +37,29 @@ function Overview({session,data}:{session:Session;data:Dashboard}) {
   const currency=data.currency;
   const reduceMotion=useReducedMotion();
   const metrics=[
-    {label:"Recorded revenue",value:money(data.revenue,currency),icon:CircleDollarSign,tone:"blue",link:"/sales"},
-    {label:"Confirmed sales",value:String(data.sales_count),icon:ClipboardList,tone:"green",link:"/sales"},
+    {label:"Sales value today",value:money(data.revenue,currency),icon:CircleDollarSign,tone:"blue",link:"/sales"},
+    {label:"Sales recorded today",value:String(data.sales_count),icon:ClipboardList,tone:"green",link:"/sales"},
     ...(data.gross_profit!==undefined ? [{label:"Gross profit",value:money(data.gross_profit,currency),icon:Activity,tone:"violet",link:"/reports"}]:[]),
     ...(data.inventory_value!==undefined ? [{label:"Inventory value",value:money(data.inventory_value,currency),icon:Boxes,tone:"amber",link:"/journal"}]:[]),
   ];
   const points=data.recent_sales.slice().reverse().map((sale,index)=>({index:index+1,value:Number(sale.total),time:localTime(sale.created_at,session.business.timezone),amount:money(sale.total,currency)}));
-  return <>{session.role==="owner" && !data.products.length && <section className="panel ol-onboarding"><span className="ol-eyebrow">GET STARTED</span><h2>Set up your business, {session.user.name || "owner"}</h2><p>Review your settings and opening balances before recording real transactions.</p><div className="ol-onboard-links"><Link to="/settings">1 · Business settings <ArrowRight size={16}/></Link><Link to="/inventory">2 · Products and opening stock <ArrowRight size={16}/></Link><Link to="/reconciliation">3 · Money accounts and balances <ArrowRight size={16}/></Link><Link to="/team">4 · Invite your team <ArrowRight size={16}/></Link></div></section>}<div className="metric-grid">{metrics.map(({label,value,tone,icon:Icon,link},i)=>
-    <motion.div key={label} initial={{opacity:0,y:6}} animate={{opacity:1,y:0}} transition={{duration:.18,delay:i*.035}}>
+  const shortcuts = [
+    {path:"/sale",title:"Make a sale",text:"Enter the amount sold",icon:Plus,grant:"sales"},
+    {path:"/inventory",title:"Check stock",text:"See what is available",icon:Boxes,grant:null},
+    {path:"/expenses",title:"Record a cost",text:"Add or submit an expense",icon:CircleDollarSign,grant:"claims"},
+    {path:"/reconciliation",title:"Check money",text:"Compare payments and cash",icon:ArrowDownUp,grant:"shifts"},
+    {path:"/reports",title:"See business results",text:"Sales, expenses and profit",icon:Activity,grant:"reports"},
+    {path:"/investigations",title:"Read messages",text:"Questions and updates",icon:Bell,grant:"messages"},
+  ].filter(item=>!item.grant || session.permissions.includes(item.grant));
+  const shortcutPanel = <section className="ol-shortcuts" aria-label="Quick actions"><h2>What would you like to do?</h2><div className="ol-shortcut-grid">{shortcuts.map(({path,title,text,icon:Icon})=><Link key={path} to={path} className="ol-shortcut"><span className="ol-shortcut-icon"><Icon size={23}/></span><span><strong>{title}</strong><small>{text}</small></span><ArrowRight className="ol-shortcut-arrow" size={17}/></Link>)}</div></section>;
+  return <><section className="ol-dashboard-intro"><div><span className="ol-dash-kicker">YOUR BUSINESS TODAY</span><h2>Welcome, {session.user.name || "there"}</h2><p>{session.role==="employee" ? "Choose what you need to do below." : "See how your business is doing and what needs your attention."}</p></div><span className="ol-dashboard-mark" aria-hidden="true"><Activity size={40}/></span></section>{session.role==="employee" && shortcutPanel}{session.role==="owner" && !data.products.length && <section className="panel ol-onboarding"><span className="ol-eyebrow">GET STARTED</span><h2>Set up your business, {session.user.name || "owner"}</h2><p>Review your settings and opening balances before recording real transactions.</p><div className="ol-onboard-links"><Link to="/settings">1 · Business settings <ArrowRight size={16}/></Link><Link to="/inventory">2 · Products and opening stock <ArrowRight size={16}/></Link><Link to="/reconciliation">3 · Money accounts and balances <ArrowRight size={16}/></Link><Link to="/team">4 · Invite your team <ArrowRight size={16}/></Link></div></section>}<div className="metric-grid">{metrics.map(({label,value,tone,icon:Icon,link},i)=>
+    <motion.div key={label} initial={reduceMotion ? false : {opacity:0,y:6}} animate={{opacity:1,y:0}} transition={{duration:.18,delay:i*.035}}>
       <Link to={link} className="metric"><span className={"metric-icon "+tone}><Icon size={19}/></span><span className="metric-label">{label}</span><motion.strong key={value} initial={reduceMotion ? false : {opacity:0,y:5}} animate={{opacity:1,y:0}} transition={{duration:.22}}>{value}</motion.strong></Link>
-    </motion.div>)}</div><div className="overview-grid"><section className="panel sales-chart"><div className="panel-heading"><div><h2>Sales activity</h2><p>Individual confirmed sales today</p></div><ArrowDownUp className="accent" size={19}/></div>
+    </motion.div>)}</div>{session.role!=="employee" && shortcutPanel}<div className="overview-grid"><section className="panel sales-chart"><div className="panel-heading"><div><h2>Sales activity</h2><p>Amounts from sales recorded today</p></div><ArrowDownUp className="accent" size={19}/></div>
     {points.length ? <><div className="chart" role="img" aria-label={"Amounts of the latest " + points.length + " confirmed sales. Full values appear in the sales list."}>
       <Suspense fallback={<p>Loading chart…</p>}><SalesChart points={points}/></Suspense></div><Link className="inline-link" to="/sales">View sales <ArrowRight size={15}/></Link></> :
       <div className="empty chart-empty"><Activity/><p>No confirmed sales today.</p></div>}</section>
-    <section className="panel"><div className="panel-heading"><div><h2>Stock on hand</h2><p>Available by product and unit</p></div><Boxes className="accent" size={20}/></div>
+    <section className="panel"><div className="panel-heading"><div><h2>Stock available</h2><p>What is left to sell</p></div><Boxes className="accent" size={20}/></div>
     <ul className="record-list">{data.products.filter(p=>p.tracks_stock).slice(0,5).map(p=><li key={p.id}><div><strong>{p.name}</strong><small>{money(p.price,currency)} / {p.unit}</small></div><span>{decimalText(p.available ?? "0")} {p.unit}</span></li>)}</ul>
     {!data.products.some(p=>p.tracks_stock) && <p className="empty">No stock-tracked products yet.</p>}<Link to="/inventory" className="inline-link">View inventory <ArrowRight size={15}/></Link></section></div>
     {session.permissions.includes("reports") && <Suspense fallback={<p>Loading financial performance…</p>}><ManagementOverview session={session} day={data.business_date}/></Suspense>}
@@ -117,7 +127,7 @@ function Workspace({session,onLogout,day,onReplaced}:{session:Session;onLogout:(
       <button className="icon-button" aria-label={dark ? "Use light mode":"Use dark mode"} onClick={()=>{localStorage.setItem("ol.theme",dark ? "light":"dark");setDark(!dark);}}>{dark ? <Sun size={18}/> : <Moon size={18}/>}</button>
       <button className="icon-button mobile-signout" aria-label="Sign out from mobile" onClick={()=>void onLogout().catch(err=>setMessage(errorMessage(err)))}><LogOut size={17}/></button></div></header>
     <main className="content" id="content"><div className="page-heading"><div><p className="date">{date ? new Intl.DateTimeFormat(undefined,{weekday:"long",day:"numeric",month:"long",year:"numeric",timeZone:"UTC"}).format(new Date(date+"T12:00:00Z")) : session.business.name}</p>
-      <h1>{page?.label ?? "Workspace"}</h1>{location.pathname==="/" && <p>{session.role==="employee" ? (session.user.name || session.user.email)+" · "+session.business.name : "Today's sales, inventory and financial activity."}</p>}</div>
+      <h1>{page?.label ?? "Workspace"}</h1>{location.pathname==="/" && <p>{session.role==="employee" ? (session.user.name || session.user.email)+" · "+session.business.name : "Sales, stock and money at a glance."}</p>}</div>
       {location.pathname==="/" && <div className="actions">{permitted("/sale") && <Button asChild><Link to="/sale"><Plus size={17}/>Record sale</Link></Button>}{permitted("/expenses") && <Button asChild className="expense-link"><Link to="/expenses">Submit expense</Link></Button>}</div>}</div>
       {message && <p className="notice" role="alert">{message}</p>}
       {security && <Authenticator onReplaced={onReplaced}/>}

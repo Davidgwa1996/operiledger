@@ -9,12 +9,12 @@ from .models import AuthThrottle
 WINDOW = timedelta(minutes=10)
 
 
-def allow_attempt(request, account):
+def allow_attempt(request, account, account_limit=12):
     now = timezone.now()
     # REMOTE_ADDR comes from the HTTP server. A shared reverse proxy shares the IP limit.
     # A client-supplied forwarded-for header is never a trustworthy rate-limit identity.
     keys = [(digest("throttle-ip", request.META.get("REMOTE_ADDR", "")), 100),
-            (digest("throttle-account", account.lower()), 12)]
+            (digest("throttle-account", account.lower()), account_limit)]
     with transaction.atomic():
         for key, limit in keys:
             counter, _ = AuthThrottle.objects.select_for_update().get_or_create(
