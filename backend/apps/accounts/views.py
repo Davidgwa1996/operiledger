@@ -14,7 +14,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 
 from apps.business.models import BusinessLogo
 
-from .access import PRIVILEGED_ROLES, permissions_for, require
+from .access import PRIVILEGED_ROLES, password_only_auth, permissions_for, require
 from .factors import audit, consume_recovery, consume_totp, enrollment_secret, recovery_codes
 from .http import endpoint, payload, string
 from .models import Membership, User
@@ -24,7 +24,7 @@ from .throttle import allow_attempt
 def session_document(member):
     return {
         "authenticated": True,
-        **({"local_password_only": True} if settings.LOCAL_PASSWORD_ONLY else {}),
+        **({"local_password_only": True} if password_only_auth() else {}),
         "membership_id": member.pk,
         "role": "owner" if member.role == Membership.Role.CO_OWNER else member.role,
         **({"co_owner": True} if member.role == Membership.Role.CO_OWNER else {}),
@@ -101,7 +101,7 @@ def sign_in(request):
             return invalid()
         member = choices[0]
         privileged = member.role in PRIVILEGED_ROLES
-        local_password = settings.LOCAL_PASSWORD_ONLY
+        local_password = password_only_auth()
         if member.role == Membership.Role.OWNER and (
             member.business.owner_id != user.pk or (not local_password and not user.totp_confirmed)
         ):
@@ -146,11 +146,11 @@ def reauth(request):
         user = User.objects.select_for_update().get(pk=member.user_id)
         if not user.check_password(string(data, "password", 256, trim=False)):
             return invalid()
-        if member.role in PRIVILEGED_ROLES and not settings.LOCAL_PASSWORD_ONLY:
+        if member.role in PRIVILEGED_ROLES and not password_only_auth():
             if not factor(user, member, string(data, "code", 64)):
                 return invalid()
             request.session["mfa_verified_at"] = time.time()
-        if settings.LOCAL_PASSWORD_ONLY:
+        if password_only_auth():
             request.session["local_password_only"] = True
             request.session["mfa_verified_at"] = 0
         request.session["reauth_at"] = time.time()

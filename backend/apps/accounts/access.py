@@ -17,6 +17,11 @@ OWNER_ROLES = (Membership.Role.OWNER, Membership.Role.CO_OWNER)
 PRIVILEGED_ROLES = (*OWNER_ROLES, Membership.Role.MANAGER)
 
 
+def password_only_auth():
+    """Use the server policy, not a client-supplied authentication flag."""
+    return settings.LOCAL_PASSWORD_ONLY or settings.PASSWORD_ONLY_AUTH
+
+
 def permissions_for(member):
     if member.role == Membership.Role.OWNER and member.business.owner_id == member.user_id:
         return EMPLOYEE_PERMISSIONS | MANAGER_GRANTS
@@ -46,7 +51,7 @@ def require(request, permission=None, recent=False):
     if not member or member.session_version != request.session.get("membership_version"):
         raise PermissionDenied("Sign in with an approved account.")
     privileged = member.role in PRIVILEGED_ROLES
-    local_password = settings.LOCAL_PASSWORD_ONLY and request.session.get("local_password_only") is True
+    local_password = password_only_auth() and request.session.get("local_password_only") is True
     if privileged and not local_password and (not member.user.totp_confirmed or not request.session.get("mfa_verified_at")):
         raise PermissionDenied("Authenticator verification is required.")
     if member.role == Membership.Role.OWNER and member.business.owner_id != member.user_id:

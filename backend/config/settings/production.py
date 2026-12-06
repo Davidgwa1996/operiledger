@@ -18,6 +18,9 @@ SECURE_HSTS_SECONDS = 31536000
 SECURE_HSTS_INCLUDE_SUBDOMAINS = True
 SECURE_HSTS_PRELOAD = True
 
+# Explicit opt-in for controlled hosted password-only sign-in.
+PASSWORD_ONLY_AUTH = os.environ.get("PASSWORD_ONLY_AUTH", "0") == "1"
+
 if os.environ.get("OWNER_SIGNUP_ENABLED") == "1":
     if OWNER_SIGNUP_PROVIDER not in {"brevo", "resend"} or not OWNER_SIGNUP_EMAIL_KEY or not OWNER_SIGNUP_FROM:
         raise ValueError("Owner registration requires a configured verification email provider")

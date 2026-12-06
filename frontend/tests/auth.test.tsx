@@ -29,3 +29,14 @@ it("shows single-use codes after an invitation and keeps a pending employee outs
   await user.click(screen.getByRole("button",{name:"I have saved my codes"}));expect(screen.queryByText("synthetic-code-one")).not.toBeInTheDocument();
   expect(screen.getByText(/after the owner approves/)).toBeInTheDocument();
 });
+
+it("opens the hosted owner workspace with email and password only",async()=>{
+  const session={authenticated:true,local_password_only:true,role:"owner",permissions:["sales"],membership_id:1,user:{id:1,email:"owner@example.invalid",name:"Owner"},business:{id:"one",name:"Synthetic",currency:"KES",timezone:"UTC"}};
+  const fetcher=vi.fn().mockResolvedValueOnce(json(session));
+  const login=vi.fn();vi.stubGlobal("fetch",fetcher);render(<Auth onLogin={login}/>);const user=userEvent.setup();
+  await user.type(screen.getByLabelText("Email"),session.user.email);await user.type(screen.getByLabelText("Password"),"synthetic passphrase");
+  await user.click(screen.getByRole("button",{name:"Sign in"}));
+  expect(login).toHaveBeenCalledWith(session);
+  expect(screen.queryByLabelText("Authentication code")).not.toBeInTheDocument();
+  expect(JSON.parse(fetcher.mock.calls[0][1].body)).not.toHaveProperty("code");
+});

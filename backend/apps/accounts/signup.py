@@ -20,6 +20,7 @@ from apps.business.currencies import CURRENCIES
 from apps.business.models import Business
 from apps.catalog.units import seed
 
+from .access import password_only_auth
 from .factors import audit, consume_totp, digest, recovery_codes
 from .http import endpoint, payload, string
 from .models import AuthThrottle, Membership, User
@@ -120,7 +121,7 @@ def check_verification(request, email, token):
 
 @endpoint("GET")
 def availability(request):
-    return JsonResponse({"mode": mode(), **({"local_password_only": True} if settings.LOCAL_PASSWORD_ONLY else {})})
+    return JsonResponse({"mode": mode(), **({"local_password_only": True} if password_only_auth() else {})})
 
 
 @endpoint("POST")
@@ -164,7 +165,7 @@ def enroll(request):
     if User.objects.filter(email__iexact=email).exists():
         raise ValidationError("An account already exists. Sign in or use account recovery.")
     request.session.cycle_key()
-    if settings.LOCAL_PASSWORD_ONLY:
+    if password_only_auth():
         request.session["owner_signup_proof"] = digest("owner-signup", token)
         request.session.pop("owner_signup_factor", None)
         return JsonResponse({"local_password_only": True})
@@ -187,12 +188,12 @@ def finish(request):
     if not check_verification(request, email, token) or request.session.get("owner_signup_proof") != digest("owner-signup", token):
         raise ValidationError("Verify your email in this browser before creating the account.")
     pending = request.session.get("owner_signup_factor")
-    if not pending and not settings.LOCAL_PASSWORD_ONLY:
+    if not pending and not password_only_auth():
         raise ValidationError("Start authenticator setup again.")
     password = string(data, "password", 256, trim=False)
     user = User(
         email=email, name=string(data, "name", 120),
-        totp_ciphertext=b"" if settings.LOCAL_PASSWORD_ONLY else pending.encode(),
+        totp_ciphertext=b"" if password_only_auth() else pending.encode(),
     )
     validate_password(password, user)
     currency = string(data, "currency", 3)
@@ -208,7 +209,7 @@ def finish(request):
             business.full_clean(exclude=["operating_hours", "financial_settings", "inventory_settings", "notification_preferences"])
             business.save()
             member = Membership.objects.create(business=business, user=user, role=Membership.Role.OWNER, status=Membership.Status.APPROVED)
-            if not settings.LOCAL_PASSWORD_ONLY and not consume_totp(user, string(data, "code", 6)):
+            if not password_only_auth() and not consume_totp(user, string(data, "code", 6)):
                 raise ValidationError("Authenticator code could not be verified. Try the current code.")
             seed(business)
             codes = recovery_codes(user)

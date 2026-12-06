@@ -147,7 +147,7 @@ function Workspace({session,onLogout,day,onReplaced,onClosed}:{session:Session;o
     <main className="content" id="content">{location.pathname!=="/" && <div className="ol-page-nav no-print"><button type="button" className="secondary" onClick={back}><ArrowLeft size={18}/>Back</button><Link to="/" className="ol-home-link"><Home size={16}/> Home</Link><span aria-hidden="true">/</span><span>{page?.label ?? "Workspace"}</span></div>}<div className="page-heading"><div><p className="date">{date ? new Intl.DateTimeFormat(undefined,{weekday:"long",day:"numeric",month:"long",year:"numeric",timeZone:"UTC"}).format(new Date(date+"T12:00:00Z")) : session.business.name}</p>
       <h1>{page?.label ?? "Workspace"}</h1>{location.pathname==="/" && <p>{session.role==="employee" ? (session.user.name || session.user.email)+" · "+session.business.name : "Sales, stock and money at a glance."}</p>}</div>
       {location.pathname==="/" && <div className="actions">{permitted("/sale") && <Button asChild><Link to="/sale"><Plus size={17}/>Record sale</Link></Button>}{permitted("/expenses") && <Button asChild className="expense-link"><Link to="/expenses">Submit expense</Link></Button>}</div>}</div>
-      {session.local_password_only && <p className="ol-test-mode" role="status">Local testing · email and password only. Do not use real business data.</p>}
+      {session.local_password_only && <p className="ol-test-mode" role="status">Email and password sign-in · Keep your password private.</p>}
       {message && <p className="notice" role="alert">{message}</p>}
       {security && <Authenticator onReplaced={onReplaced}/>}
       {pending && location.pathname!=="/sale" && <Link className="notice" to="/sale">A sale is awaiting confirmation. Check submission status.</Link>}

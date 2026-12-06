@@ -49,7 +49,7 @@ it("accepts a six-digit email code and can request a replacement",async()=>{
   expect(JSON.parse(fetcher.mock.calls[3][1].body)).toMatchObject({email:"owner@example.test",token:"654321"});
 });
 
-it("keeps email proof but omits authenticator setup in local password-only mode",async()=>{
+it("keeps email proof but omits authenticator setup in password-only mode",async()=>{
   const fetcher=vi.fn().mockResolvedValueOnce(json({mode:"email",local_password_only:true})).mockResolvedValueOnce(json({status:"verification_requested"})).mockResolvedValueOnce(json({local_password_only:true})).mockResolvedValueOnce(json({status:"created",recovery_codes:["synthetic-local-recovery"]}));
   vi.stubGlobal("fetch",fetcher);mount();const user=userEvent.setup();
   await user.type(await screen.findByLabelText("Email address"),"owner@example.test");

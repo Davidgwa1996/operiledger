@@ -1,5 +1,4 @@
 """Personal account controls; preserve financial references and founder ownership."""
-from django.conf import settings
 from django.contrib.auth import logout
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -8,7 +7,7 @@ from django.db.models import F, Q
 from django.http import JsonResponse
 from django.utils import timezone
 
-from .access import PRIVILEGED_ROLES, require
+from .access import PRIVILEGED_ROLES, password_only_auth, require
 from .factors import audit
 from .http import endpoint, payload, string
 from .models import Invitation, Membership, SecurityEvent, User
@@ -62,7 +61,7 @@ def account(request):
             raise ValidationError("This account needs a reviewed closure to protect business ownership and records.")
         if action == "request_closure" and member.role != Membership.Role.OWNER:
             raise ValidationError("Use Close account for your membership.")
-        if (member.role in PRIVILEGED_ROLES and not settings.LOCAL_PASSWORD_ONLY
+        if (member.role in PRIVILEGED_ROLES and not password_only_auth()
                 and not factor(user, member, string(data, "code", 64))):
             raise PermissionDenied("Your identity could not be verified.")
         if action == "request_closure":
