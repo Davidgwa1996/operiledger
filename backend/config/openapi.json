@@ -270,6 +270,11 @@
           "purchase_discount": {
             "type": "string",
             "pattern": "^[0-9]+(\\.[0-9]+)?$"
+          },
+          "kilograms_per_bag": {
+            "type": "string",
+            "pattern": "^[0-9]+(\\.[0-9]{1,6})?$",
+            "description": "Optional actual kilograms per bag. Quantity is a whole bag count; product base unit must be kilograms and unit_id must be omitted."
           }
         },
         "required": [
@@ -1498,6 +1503,13 @@
             "items": {
               "type": "string"
             }
+          },
+          "local_password_only": {
+            "type": "boolean"
+          },
+          "co_owner": {
+            "type": "boolean",
+            "description": "True for co-owner sessions; role is presented as owner for compatible clients."
           }
         },
         "required": [
@@ -1898,6 +1910,128 @@
           "payable_offset",
           "refund_due"
         ]
+      },
+      "TeamInvitation": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "co_owner",
+              "manager",
+              "employee"
+            ]
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "inventory",
+                "reports",
+                "expenses",
+                "approve_expenses",
+                "reconcile",
+                "investigations",
+                "employees",
+                "corrections",
+                "periods",
+                "cycles",
+                "exports",
+                "credit",
+                "settings",
+                "discounts"
+              ]
+            },
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "role",
+          "expires_at",
+          "permissions"
+        ],
+        "additionalProperties": false
+      },
+      "TeamInvitationCreated": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "co_owner",
+              "manager",
+              "employee"
+            ]
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "inventory",
+                "reports",
+                "expenses",
+                "approve_expenses",
+                "reconcile",
+                "investigations",
+                "employees",
+                "corrections",
+                "periods",
+                "cycles",
+                "exports",
+                "credit",
+                "settings",
+                "discounts"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "link": {
+            "type": "string",
+            "format": "uri"
+          },
+          "email_sent": {
+            "type": "boolean",
+            "description": "Provider accepted the email request; not proof of inbox delivery. False for copy-only."
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "role",
+          "expires_at",
+          "permissions",
+          "link",
+          "email_sent"
+        ],
+        "additionalProperties": false
       }
     }
   },
@@ -2091,6 +2225,13 @@
                   },
                   "password": {
                     "type": "string"
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "manager",
+                      "employee"
+                    ]
                   }
                 },
                 "required": [
@@ -2512,7 +2653,27 @@
     "/auth/members": {
       "get": {
         "summary": "List authorised members",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "current",
+                "former"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Authoritative result",
@@ -2619,6 +2780,11 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 240,
+                    "description": "Optional removal reason, only for revoked status."
                   }
                 },
                 "required": [
@@ -12912,6 +13078,9 @@
                         "local",
                         "email"
                       ]
+                    },
+                    "local_password_only": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -12959,7 +13128,23 @@
         },
         "responses": {
           "200": {
-            "description": "Authoritative result"
+            "description": "Verification requested",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "verification_requested"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           },
           "default": {
             "description": "Request rejected",
@@ -13014,7 +13199,39 @@
         },
         "responses": {
           "200": {
-            "description": "Authoritative result"
+            "description": "Email verified",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "local_password_only": {
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "local_password_only"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "enrollment_secret": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "enrollment_secret"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
           },
           "default": {
             "description": "Request rejected",
@@ -13079,7 +13296,8 @@
                   },
                   "code": {
                     "type": "string",
-                    "format": "password"
+                    "format": "password",
+                    "description": "Required in MFA mode; omitted in explicitly enabled local password-only mode."
                   }
                 },
                 "required": [
@@ -13090,8 +13308,7 @@
                   "business_name",
                   "category",
                   "currency",
-                  "timezone",
-                  "code"
+                  "timezone"
                 ]
               }
             }
@@ -13099,7 +13316,733 @@
         },
         "responses": {
           "201": {
-            "description": "Authoritative result"
+            "description": "Business created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "created"
+                    },
+                    "recovery_codes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "recovery_codes"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/team-invitations": {
+      "post": {
+        "summary": "Create an email-bound team invitation",
+        "description": "Requires employees permission and recent authentication. Only the original owner may appoint co-owners; owners may appoint managers. Other authorised administrators may invite employees only. Requires a configured email provider, even for copied links. Link expires after 48 hours. Invitation tokens are private.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRFToken",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Authoritative result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamInvitationCreated"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid invitation or configuration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "co_owner",
+                      "manager",
+                      "employee"
+                    ]
+                  },
+                  "delivery": {
+                    "type": "string",
+                    "enum": [
+                      "copy",
+                      "email"
+                    ]
+                  },
+                  "permissions": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "inventory",
+                        "reports",
+                        "expenses",
+                        "approve_expenses",
+                        "reconcile",
+                        "investigations",
+                        "employees",
+                        "corrections",
+                        "periods",
+                        "cycles",
+                        "exports",
+                        "credit",
+                        "settings",
+                        "discounts"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "email",
+                  "role",
+                  "delivery"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/team-invitations/list": {
+      "get": {
+        "summary": "List active team invitations",
+        "description": "Requires employees permission; results restricted by issuer role and business. Returns at most 100 pending invitations without private tokens.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Authoritative result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/TeamInvitation"
+                      },
+                      "maxItems": 100
+                    }
+                  },
+                  "required": [
+                    "results"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/team-invitations/{invite_id}/revoke": {
+      "post": {
+        "summary": "Revoke a pending invitation",
+        "description": "Requires employees permission, recent authentication and authority over the invitation. Submit an empty JSON object.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRFToken",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "invite_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authoritative result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "revoked"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Invitation not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/invitation/start": {
+      "post": {
+        "summary": "Request an invitation verification code",
+        "description": "Signed-out recipient must use the invited email. The six-digit code is sent via the configured email provider, bound to the current browser session, and expires after 20 minutes. Obtain CSRF cookie from /auth/session first.",
+        "security": [],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRFToken",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authoritative result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "verification_requested"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "co_owner",
+                        "manager",
+                        "employee"
+                      ]
+                    },
+                    "business": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "role",
+                    "business"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired invitation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sign out first or CSRF rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Email delivery unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "format": "password",
+                    "maxLength": 80,
+                    "minLength": 1
+                  },
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254
+                  }
+                },
+                "required": [
+                  "token",
+                  "email"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/invitation/accept": {
+      "post": {
+        "summary": "Accept verified invitation and create account",
+        "description": "Signed-out recipient must verify the invited email in the requesting browser. Server assigns the invited role and grants; the client cannot choose privileges. Invitation is single-use; an existing account cannot be reused by this flow. Recovery codes are private. Privileged production sign-in requires MFA.",
+        "security": [],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRFToken",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Authoritative result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "approved"
+                    },
+                    "recovery_codes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "recovery_codes"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid proof, invitation or account details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sign out first or CSRF rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "format": "password",
+                    "maxLength": 80,
+                    "minLength": 1
+                  },
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254
+                  },
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[0-9]{6}$",
+                    "format": "password"
+                  },
+                  "password": {
+                    "type": "string",
+                    "format": "password",
+                    "maxLength": 256,
+                    "minLength": 12
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 120
+                  }
+                },
+                "required": [
+                  "token",
+                  "email",
+                  "code",
+                  "password"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/account": {
+      "get": {
+        "summary": "Read personal account details",
+        "responses": {
+          "200": {
+            "description": "Authoritative result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "email": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "role": {
+                      "type": "string"
+                    },
+                    "business": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "closure_requested_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "erasure_requested_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "email",
+                    "name",
+                    "role",
+                    "business",
+                    "status",
+                    "closure_requested_at",
+                    "erasure_requested_at"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Change password, sign out all devices, close staff account or request owner closure or request personal-data erasure",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRFToken",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "password": {
+                    "type": "string"
+                  },
+                  "code": {
+                    "type": "string"
+                  },
+                  "new_password": {
+                    "type": "string"
+                  },
+                  "confirmation": {
+                    "type": "string"
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "change_password",
+                      "sign_out_all",
+                      "close_account",
+                      "request_closure",
+                      "request_erasure"
+                    ]
+                  }
+                },
+                "required": [
+                  "action",
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authoritative result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "closure_requested",
+                        "signed_out",
+                        "account_closed",
+                        "erasure_requested"
+                      ]
+                    },
+                    "authenticated": {
+                      "type": "boolean",
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                }
+              }
+            }
           },
           "default": {
             "description": "Request rejected",

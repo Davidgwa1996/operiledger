@@ -80,3 +80,20 @@ def test_receipt_charges_are_final_before_selling_stock():
     with pytest.raises(IntegrityError, match="finalised"), transaction.atomic():
         LandedCharge.objects.create(business=owner.business,receipt_id=receipt,description="Late freight",amount=2)
     assert Product.objects.get(pk=sku).carrying_value == Decimal("8.80")
+
+
+def test_bag_weight_is_validated_and_converted_server_side():
+    owner = company()
+    product = str(run(owner, create_product, {"sku": "BEAN", "name": "Beans", "unit": "kilograms", "price": "4"}))
+    data = {"product_id": product, "kind": "purchase", "quantity": "20", "kilograms_per_bag": "50",
+            "purchase_cost": "1000"}
+    run(owner, receive, data)
+    row = Product.objects.get(pk=product)
+    assert row.available == 1000 and row.carrying_value == 1000
+    for bad in ("0", "-50", "NaN", "1.1234567"):
+        with pytest.raises(PostingError):
+            run(owner, receive, {**data, "kilograms_per_bag": bad})
+    with pytest.raises(PostingError):
+        run(owner, receive, {**data, "quantity": "1.5"})
+    row.refresh_from_db()
+    assert row.available == 1000

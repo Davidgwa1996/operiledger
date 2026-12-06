@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, errorMessage, scope, type Session } from './api'
 import { CommandForm, Reauth } from './CommandForm'
+import { currencyLabel } from './ProductPresets'
 
 type Profile = {name:string;category:string;currency:string;timezone:string;currency_locked:boolean;currencies:string[];
   locations:string[];has_logo:boolean;operating_hours:Record<string,[string,string]>}
@@ -32,9 +33,9 @@ export default function BusinessSettings({session}:{session:Session}) {
     }}>
       <label>Business name<input name="name" required maxLength={160} defaultValue={p.name}/></label>
       <label>Business category<input name="category" maxLength={100} defaultValue={p.category}/></label>
-      <label>Currency<select name="currency" defaultValue={p.currency} disabled={p.currency_locked || session.role!=='owner'}>{p.currencies.map(c=><option key={c}>{c}</option>)}</select></label>
-      {p.currency_locked && <p>Posted financial records lock the reporting currency.</p>}
-      <label>Business timezone<input name="timezone" required defaultValue={p.timezone} list="timezones"/></label>
+      <label>Currency<select name="currency" defaultValue={p.currency} disabled={p.currency_locked || session.role!=='owner'}>{p.currencies.map(c=><option key={c} value={c}>{currencyLabel(c)}</option>)}</select></label>
+      {p.currency_locked && <p>Posted financial records lock the reporting currency. Existing product prices also lock it; amounts cannot simply be relabelled in another currency.</p>}
+      <p className="ol-help">Choose your reporting currency before adding products, recording stock or sales. A currency change is not a money conversion.</p><label>Business timezone<input name="timezone" required defaultValue={p.timezone} list="timezones"/></label>
       <datalist id="timezones">{['Africa/Nairobi','Africa/Johannesburg','Europe/London','America/New_York','Asia/Kolkata','UTC'].map(z=><option value={z} key={z}/>)}</datalist>
       <details><summary>Weekly operating hours</summary><p>Leave both times empty on closed days. Closing at or before opening ends the shift the next day.</p>
         {days.map(d=><div className="actions" key={d}><label>{d} opens<input type="time" name={d+'-opens'} defaultValue={p.operating_hours[d]?.[0]}/></label>

@@ -48,3 +48,20 @@ it("accepts a six-digit email code and can request a replacement",async()=>{
   expect(await screen.findByLabelText("Full name")).toBeInTheDocument();
   expect(JSON.parse(fetcher.mock.calls[3][1].body)).toMatchObject({email:"owner@example.test",token:"654321"});
 });
+
+it("keeps email proof but omits authenticator setup in local password-only mode",async()=>{
+  const fetcher=vi.fn().mockResolvedValueOnce(json({mode:"email",local_password_only:true})).mockResolvedValueOnce(json({status:"verification_requested"})).mockResolvedValueOnce(json({local_password_only:true})).mockResolvedValueOnce(json({status:"created",recovery_codes:["synthetic-local-recovery"]}));
+  vi.stubGlobal("fetch",fetcher);mount();const user=userEvent.setup();
+  await user.type(await screen.findByLabelText("Email address"),"owner@example.test");
+  await user.click(screen.getByRole("button",{name:"Continue"}));
+  await user.type(await screen.findByLabelText("Verification code"),"123456");
+  await user.click(screen.getByRole("button",{name:"Verify email"}));
+  await user.type(await screen.findByLabelText("Full name"),"Test Owner");
+  await user.type(screen.getByLabelText("Business name"),"Test Shop");
+  await user.type(screen.getByLabelText("Password",{exact:true}),"synthetic password 123");
+  await user.type(screen.getByLabelText("Confirm password"),"synthetic password 123");
+  expect(screen.queryByLabelText("Authenticator code")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button",{name:"Create secure business"}));
+  expect(await screen.findByText("synthetic-local-recovery")).toBeInTheDocument();
+  expect(JSON.parse(fetcher.mock.calls[3][1].body)).not.toHaveProperty("code");
+});

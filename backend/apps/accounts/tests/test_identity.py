@@ -254,3 +254,14 @@ def test_interactive_bootstrap_requires_mfa_and_cannot_replace_owner():
     assert member.business.owner_id == member.user_id
     assert member.user.recovery_codes.count() == 8
     assert SecurityEvent.objects.filter(action="original_owner_bootstrapped").exists()
+
+
+def test_personal_owner_actions_require_fresh_factor(owner):
+    member, password, _ = owner
+    client = login_owner(owner)
+    data = {"action": "sign_out_all", "password": password}
+    assert post(client, "account", data).status_code == 400
+    assert post(client, "account", {**data, "code": "wrong"}).status_code == 403
+    code = recovery_codes(member.user)[0]
+    assert post(client, "account", {**data, "code": code}).json() == {"status": "signed_out", "authenticated": False}
+    assert client.get("/api/v1/auth/session").json() == {"authenticated": False}

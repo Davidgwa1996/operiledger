@@ -3,14 +3,15 @@ import json
 import os
 from pathlib import Path
 import secrets
+import signal
 import sys
 from uuid import uuid4
 
 import django
 from django.conf import settings
 from django.core.management import call_command
-from django.db import connection, transaction
-from psycopg import sql
+from django.db import connection, connections, transaction
+from psycopg import connect, sql
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,14 +30,29 @@ def main():
         cursor.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
     connection.close()
     config.setdefault("OPTIONS", {})["options"] = "-c search_path=" + schema
-    call_command("migrate", verbosity=0, interactive=False)
-    credentials = seed_business("browser", "Browser test shop")
-    credentials["financial"] = seed_business("financial", "Fictional acceptance forecourt")
-    fixture_path = Path(os.environ["OPERILEDGER_E2E_FIXTURE"])
-    descriptor = os.open(fixture_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(descriptor, "w") as fixture:
-        json.dump(credentials, fixture)
-    call_command("runserver", "127.0.0.1:8765", use_reloader=False, verbosity=0)
+    def stop_server(signum, frame):
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGTERM, stop_server)
+    try:
+        call_command("migrate", verbosity=0, interactive=False)
+        credentials = seed_business("browser", "Browser test shop")
+        credentials["financial"] = seed_business("financial", "Fictional acceptance forecourt")
+        fixture_path = Path(os.environ["OPERILEDGER_E2E_FIXTURE"])
+        descriptor = os.open(fixture_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "w") as fixture:
+            json.dump(credentials, fixture)
+        call_command("runserver", "127.0.0.1:8765", use_reloader=False, verbosity=0)
+
+    finally:
+        connections.close_all()
+        # Use a fresh maintenance connection with the already checked synthetic
+        # identity. Never enumerate or delete another test run's schemas.
+        with connect(host=config["HOST"], port=config.get("PORT") or 5432,
+                     dbname=config["NAME"], user=config["USER"], password=config["PASSWORD"],
+                     autocommit=True, options="-c lock_timeout=5000 -c statement_timeout=15000") as cleanup:
+            cleanup.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
+        print("Removed browser fixture schema: " + schema, flush=True)
 
 
 @transaction.atomic

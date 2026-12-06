@@ -4,12 +4,12 @@ import base64
 import os
 import secrets
 import subprocess
-import sys
 import tempfile
 import time
 from pathlib import Path
+from uuid import uuid4
 
-from local_recovery import COMPOSE, ROOT, TEST, pg
+from local_recovery import COMPOSE, ROOT, TEST, backup_archive, pg, restore_archive
 
 SQL = """
 SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname = 'public';
@@ -29,10 +29,22 @@ def signature(database):
                                       "-U", user, "-d", database, "-c", SQL))
 
 
+def drop_drill_database(database):
+    # Never accept the local business database, the shared test baseline, or an
+    # externally supplied database name for destructive cleanup.
+    if not re.fullmatch(r"(?:drill|restore)_[a-f0-9]{32}", database):
+        raise ValueError("Refusing to drop a non-drill database")
+    service, user, _ = TEST
+    subprocess.run(pg(service, "dropdb", "--if-exists", "-U", user, database), check=True)
+
+
 def main():
-    # The integration database has fixed network identity. Production URLs are ignored.
     start = time.monotonic()
-    _, _, original = TEST
+    service, user, _ = TEST
+    subprocess.run([*COMPOSE, "up", "-d", "--wait", service], check=True)
+    original = "drill_" + uuid4().hex
+    subprocess.run(pg(service, "createdb", "-U", user, original), check=True)
+    print(f"Fresh synthetic recovery source: {original}", flush=True)
     child_env = os.environ.copy()
     ephemeral = {
         "OL_DRILL_SIGNING": secrets.token_urlsafe(64),
@@ -44,28 +56,30 @@ def main():
     flags = [flag for name in ephemeral for flag in ("-e", name)]
     django = [*COMPOSE, "run", "--rm", "-T", "-e", "DJANGO_SETTINGS_MODULE=config.settings.recovery",
               *flags, "verify", "python", "manage.py"]
-    subprocess.run([*django, "migrate", "--noinput"], check=True, env=child_env)
-    fixture = (ROOT / "scripts/recovery_fixture.py").read_bytes()
-    subprocess.run([*django, "shell", "-c", "import sys; exec(sys.stdin.read())"],
-                   input=fixture, env=child_env, check=True)
-    expected = signature(original)
-    with tempfile.TemporaryDirectory(prefix="ol-synthetic-restore-") as location:
-        cmd = [sys.executable, str(ROOT / "scripts/local_recovery.py")]
-        key = ["--key", str(Path(location) / "drill.key")]
-        archive = ["--archive", str(Path(location) / "drill.olb")]
-        subprocess.run([*cmd, "keygen", *key], check=True)
-        subprocess.run([*cmd, "backup", *key, *archive], check=True)
-        report = subprocess.check_output([*cmd, "restore-test", *key, *archive], text=True)
-        match = re.search(r"restore_[a-f0-9]{32}", report)
-        if not match:
-            raise RuntimeError("No restored database returned")
-        destination = match[0]
-        if signature(destination) != expected:
-            raise RuntimeError("Restored record or financial control totals differ")
-        child_env["OL_DRILL_DB"] = destination
+    try:
+        subprocess.run([*django, "migrate", "--noinput"], check=True, env=child_env.copy())
+        fixture = (ROOT / "scripts/recovery_fixture.py").read_bytes()
         subprocess.run([*django, "shell", "-c", "import sys; exec(sys.stdin.read())"],
-                       input=fixture, env=child_env, check=True)
-        print(f"Local encrypted restore checked in {time.monotonic()-start:.1f}s. Target {destination}.")
+                       input=fixture, env=child_env.copy(), check=True)
+        expected = signature(original)
+        with tempfile.TemporaryDirectory(prefix="ol-synthetic-restore-") as location:
+            key = Path(location) / "drill.key"
+            archive = Path(location) / "drill.olb"
+            with key.open("xb") as target:
+                target.write(secrets.token_bytes(32))
+            backup_archive(service, user, original, key, archive)
+            destination = restore_archive(key, archive)
+            if signature(destination) != expected:
+                raise RuntimeError("Restored record or financial control totals differ")
+            child_env["OL_DRILL_DB"] = destination
+            subprocess.run([*django, "shell", "-c", "import sys; exec(sys.stdin.read())"],
+                           input=fixture, env=child_env.copy(), check=True)
+        drop_drill_database(destination)
+        drop_drill_database(original)
+    except Exception:
+        print(f"Recovery drill failed; synthetic source was {original}. Inspect test-db only.", flush=True)
+        raise
+    print(f"Local encrypted restore checked in {time.monotonic()-start:.1f}s. Both disposable databases removed.")
 
 
 if __name__ == "__main__":

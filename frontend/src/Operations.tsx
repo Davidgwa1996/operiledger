@@ -2,10 +2,11 @@ import { lazy, Suspense, useRef, useState, type FormEvent, type ReactNode } from
 import type { StockTool } from "./StockControls";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { ArrowLeft, ArrowRight, Package, Plus, Search } from "lucide-react";
+import { ArrowLeft, ArrowRight, Archive, Package, Pencil, Plus, Search } from "lucide-react";
 import { api, ApiError, decimalText, errorMessage, money, scope, type Journal, type Member, type Product, type Sale, type Session } from "./api";
 import { Receipt } from "./SaleForm";
 import { CommandForm, Reauth } from "./CommandForm";
+import { multiplyQuantity, presets, standardGroup, units } from "./ProductPresets";
 import { ReplacementForm, ReturnForm, ReturnHistory } from "./Returns";
 const StockControls=lazy(()=>import("./StockControls").then(module=>({default:module.StockControls})));
 
@@ -19,17 +20,34 @@ function fields(event: FormEvent<HTMLFormElement>) {
 
 export function Inventory({session, products, refresh}: Shared) {
   const [action,setAction] = useState<InventoryAction>();
+  const [editingProduct,setEditingProduct]=useState<string>();
+  const selectedEdit=products.find(p=>p.id===editingProduct);
+  const [archiving,setArchiving]=useState<string>();
+  const selectedArchive=products.find(p=>p.id===archiving);
+  const [preset,setPreset]=useState("");
+  const [name,setName]=useState("");
+  const [unit,setUnit]=useState("");
+  const [sku,setSku]=useState("");
+  const [receiptProduct,setReceiptProduct]=useState("");
+  const [receiptUnit,setReceiptUnit]=useState("");
+  const chosen=products.find(p=>p.id===receiptProduct);
+  const definedUnits=useQuery({queryKey:["units",...scope(session)],queryFn:({signal})=>api<{units:{id:string;name:string;symbol:string}[]}>("units/",undefined,undefined,signal),enabled:action==="receipt" && session.permissions.includes("inventory")});
+  const alternatives=definedUnits.data?.units.filter(u=>chosen && u.name!==chosen.unit && standardGroup(chosen.unit).includes(u.name)) ?? [];
+  const suggested=presets.find(p=>p.name===preset)?.units ?? [];
+  const unitChoices=[...new Set([...suggested,...units])];
   const [tool,setTool]=useState<StockTool>();
   const [search,setSearch] = useState("");
+  const [stockFilter,setStockFilter]=useState<"all"|"low"|"empty"|"services">("all");
   const [note,setNote] = useState("");
   const [busy,setBusy] = useState(false);
   const [uncertain,setUncertain] = useState(false);
   const intent = useRef<{path:string; body:object; key:string} | null>(null);
   const lock = useRef(false);
   const allowed = session.permissions.includes("inventory");
-  function select(kind:InventoryAction) {setTool(undefined);setAction(kind);setNote("");}
+  function select(kind:InventoryAction) {setEditingProduct(undefined);setArchiving(undefined);setTool(undefined);setAction(kind);setNote("");setPreset("");setName("");setUnit("");setSku("");setReceiptProduct("");setReceiptUnit("");}
   async function submit(event:FormEvent<HTMLFormElement>) {
     const data=fields(event); if(lock.current) return;
+    if(!intent.current) {
     const product=products.find(p=>p.id===data.product_id);
     let path:string, body:object;
     if(action==="product") {
@@ -42,10 +60,20 @@ export function Inventory({session, products, refresh}: Shared) {
         {description: "Loading and handling", amount: data.handling},
         {description: "Other acquisition costs", amount: data.landed_cost},
       ].filter(charge => charge.amount && !/^0+([.]0+)?$/.test(charge.amount));
-      path="stock-receipts/";body={product_id:data.product_id,kind:data.kind,quantity:data.quantity,purchase_cost:data.purchase_cost,charges,reference:data.reference || "",
+      const quantity=data.quantity;
+      try {
+        if(data.receipt_unit==="bags_kg") {
+          if(product?.unit!=="kilograms") throw Error("Bags by weight require a kilogram-based product.");
+          if(!/^\d{1,12}$/.test(quantity)) throw Error("Enter a whole number of bags.");
+          multiplyQuantity(quantity,data.bag_weight); // preview validation; server recalculates
+        }
+      } catch(error) {setNote(errorMessage(error));return;}
+      path="stock-receipts/";body={product_id:data.product_id,kind:data.kind,quantity,purchase_cost:data.purchase_cost,charges,reference:data.reference || "",
+        ...(data.receipt_unit && data.receipt_unit!=="bags_kg" ? {unit_id:data.receipt_unit}:{}), ...(data.receipt_unit==="bags_kg" ? {kilograms_per_bag:data.bag_weight}:{}),
         ...(data.purchase_discount ? {purchase_discount:data.purchase_discount} : {}), ...(data.purchase_date ? {purchase_date:data.purchase_date} : {})};
     }
-    intent.current ??= {path,body,key:crypto.randomUUID()};
+    intent.current = {path,body,key:crypto.randomUUID()};
+    }
     const command=intent.current;lock.current=true;setBusy(true);setNote("");
     try {
       const result=await api<{id:string}>(command.path,command.body,command.key);
@@ -57,24 +85,31 @@ export function Inventory({session, products, refresh}: Shared) {
       setNote(errorMessage(err));
     } finally {lock.current=false;setBusy(false);}
   }
-  const filtered=products.filter(p=>(p.name+" "+p.sku+" "+(p.barcode ?? "")).toLowerCase().includes(search.toLowerCase()));
+  const stockCounts={all:products.length,low:products.filter(p=>p.tracks_stock && p.low_stock && Number(p.available)>0).length,empty:products.filter(p=>p.tracks_stock && Number(p.available)===0).length,services:products.filter(p=>!p.tracks_stock).length};
+  const filtered=products.filter(p=>(p.name+" "+p.sku+" "+(p.barcode ?? "")).toLowerCase().includes(search.trim().toLowerCase()) && (stockFilter==="all" || (stockFilter==="low" && p.tracks_stock && p.low_stock && Number(p.available)>0) || (stockFilter==="empty" && p.tracks_stock && Number(p.available)===0) || (stockFilter==="services" && !p.tracks_stock)));
   const tools:StockTool[]=[...(session.permissions.includes("observations") ? ["Stock count" as const]:[]),...(allowed ? ["Receipt history","Catalog settings","Adjustments","Units","Suppliers",...(products.filter(p=>p.tracks_stock).length>=2 ? ["Shared delivery"]:[])] as StockTool[]:[])];
   return <><section className="panel"><div className="panel-heading"><h2>Active products</h2>{allowed && <div className="actions">
-    <button disabled={busy || uncertain} onClick={()=>select("product")}><Plus size={15}/>Add product</button>
-    <button disabled={busy || uncertain || !products.some(p=>p.tracks_stock)} className="secondary" onClick={()=>select("receipt")}>Receive stock</button>
-    <button disabled={busy || uncertain || !products.length} className="secondary" onClick={()=>select("price")}>Change price</button></div>}</div>
-    <label className="search"><Search size={17}/><input type="search" aria-label="Search products" placeholder="Search products or SKU" value={search} onChange={e=>setSearch(e.target.value)}/></label>
-    {filtered.length ? <div className="table-scroll"><table><thead><tr><th>Product</th><th>Unit</th><th>Selling price</th><th>Available</th></tr></thead><tbody>{filtered.map(p=><tr key={p.id}><td><strong>{p.name}</strong><small>{p.sku}</small></td><td>{p.unit}</td><td>{money(p.price,session.business.currency)}</td><td>{p.tracks_stock ? decimalText(p.available ?? "0") : "Service"}</td></tr>)}</tbody></table></div> : <div className="empty"><Package/><p>{search ? "No matching products." : "No active products yet."}</p></div>}
-    </section>{tools.length>0 && <div className="actions">{tools.map(t=><button className="secondary" disabled={uncertain || busy} aria-pressed={tool===t} key={t} onClick={()=>{setAction(undefined);setTool(t);setNote("");}}>{t}</button>)}</div>}
+    <button disabled={busy || uncertain || Boolean(editingProduct || archiving)} onClick={()=>select("product")}><Plus size={15}/>Add product</button>
+    <button disabled={busy || uncertain || Boolean(editingProduct || archiving) || !products.some(p=>p.tracks_stock)} className="secondary" onClick={()=>select("receipt")}>Receive stock</button>
+    <button disabled={busy || uncertain || Boolean(editingProduct || archiving) || !products.length} className="secondary" onClick={()=>select("price")}>Change price</button></div>}</div>
+    <div className="ol-stock-filters" aria-label="Stock filters">{([ ["all","All products"], ["low","Low stock"], ["empty","Out of stock"], ["services","Services"] ] as const).map(([key,label])=><button key={key} className="secondary" aria-pressed={stockFilter===key} onClick={()=>setStockFilter(key)}>{label}<strong>{stockCounts[key]}</strong></button>)}</div>
+    <label className="search"><Search size={17}/><input type="search" aria-label="Search products" placeholder="Search name, SKU or barcode" value={search} onChange={e=>setSearch(e.target.value)}/></label>
+    {filtered.length ? <div className="table-scroll"><table><thead><tr><th>Product</th><th>Unit</th><th>Selling price</th><th>Available</th>{allowed && <th>Manage</th>}</tr></thead><tbody>{filtered.map(p=><tr key={p.id}><td><strong>{p.name}</strong><small>{p.sku}</small></td><td>{p.unit}</td><td>{money(p.price,session.business.currency)}</td><td>{p.tracks_stock ? <><strong>{decimalText(p.available ?? "0")}</strong>{Number(p.available)===0 ? <small className="ol-stock-empty">Out of stock</small> : p.low_stock ? <small className="ol-stock-low">Low stock</small> : <small>Available</small>}</> : "Service"}</td>{allowed && <td><div className="ol-row-actions"><button type="button" className="secondary" disabled={busy || uncertain || Boolean(editingProduct || archiving)} onClick={()=>{select("price");setAction(undefined);setEditingProduct(p.id);}}><Pencil size={15}/>Edit</button><button type="button" className="secondary" disabled={busy || uncertain || Boolean(editingProduct || archiving)} onClick={()=>{select("price");setReceiptProduct(p.id);}} >Price</button><button type="button" className="secondary ol-archive-action" disabled={busy || uncertain || Boolean(editingProduct || archiving)} onClick={()=>{select("price");setAction(undefined);setArchiving(p.id);}}><Archive size={15}/>Remove</button></div></td>}</tr>)}</tbody></table></div> : <div className="empty"><Package/><p>{search || stockFilter!=="all" ? "No matching products." : "No active products yet."}</p></div>}
+    </section>{allowed && selectedEdit && <section className="panel ol-product-editor" aria-label="Edit product"><h2>Edit {selectedEdit.name}</h2><p>Change the product details. Posted sales and stock history stay intact.</p><CommandForm key={selectedEdit.id} endpoint="catalog/update/" label="Save changes" build={f=>({product_id:selectedEdit.id,name:f.name,barcode:f.barcode,...(selectedEdit.tracks_stock?{reorder_threshold:f.threshold || null}:{})})} onSaved={()=>{setEditingProduct(undefined);setNote("Product details updated.");void refresh();}}><label>Product name<input name="name" required maxLength={120} defaultValue={selectedEdit.name}/></label><label>Barcode<input name="barcode" maxLength={64} defaultValue={selectedEdit.barcode ?? ""}/></label>{selectedEdit.tracks_stock && <label>Low stock warning quantity<input name="threshold" inputMode="decimal" defaultValue={selectedEdit.reorder_threshold ?? ""}/></label>}</CommandForm></section>}{allowed && selectedArchive && <section className="panel ol-product-editor" aria-label="Remove product"><h2>Remove {selectedArchive.name} from active stock?</h2><p>Removing archives this item, not its sales or financial records. You can restore it in Catalog settings.</p>{selectedArchive.tracks_stock && Number(selectedArchive.available)!==0 ? <><p role="alert" className="notice">There is still stock. Use a documented stock adjustment, supplier return or sale before removing this item.</p><button className="secondary" onClick={()=>{setArchiving(undefined);setTool("Adjustments");}}>Review stock adjustments</button></> : <CommandForm key={selectedArchive.id} endpoint="catalog/update/" label="Confirm removal" build={()=>({product_id:selectedArchive.id,active:false})} onSaved={()=>{setArchiving(undefined);setNote("Product removed from active inventory. History preserved.");void refresh();}}/>}</section>}{(editingProduct || archiving) && <button className="secondary" onClick={()=>{setEditingProduct(undefined);setArchiving(undefined);}}>Close product panel</button>}{tools.length>0 && <div className="actions">{tools.map(t=><button className="secondary" disabled={uncertain || busy || Boolean(editingProduct || archiving)} aria-pressed={tool===t} key={t} onClick={()=>{setAction(undefined);setTool(t);setNote("");}}>{t}</button>)}</div>}
     {tool && <Suspense fallback={<p>Loading inventory controls…</p>}><StockControls key={tool} tool={tool} session={session} products={products} refresh={refresh}/></Suspense>}
     {note && <p className="notice" role="status">{note}</p>}
     {allowed && action && <section className="panel narrow"><h2>{action==="product" ? "Create product" : action==="receipt" ? "Receive stock" : "Change selling price"}</h2>
       <form key={action} onSubmit={submit}><fieldset disabled={busy || uncertain}>
-        {action==="product" ? <><label>Product name<input name="name" required maxLength={120}/></label><label>SKU<input name="sku" required maxLength={64}/></label><label>Unit<input name="unit" required placeholder="e.g. litres" maxLength={40}/></label>
+        {action==="product" ? <><div className="ol-form-hint"><strong>Choose a common product or add your own</strong><p>Pick a product to fill in its name and recommended measurement. You can edit any suggestion.</p></div>
+          <label>Common product<select value={preset} onChange={e=>{const picked=presets.find(p=>p.name===e.target.value);setPreset(e.target.value);if(picked){setName(picked.name);setUnit(picked.units[0]);setSku(picked.name.toUpperCase().replace(/[^A-Z0-9]+/g,"-")+"-"+crypto.randomUUID().slice(0,8));}}}><option value="">Choose a product or enter your own</option>{presets.map(p=><option key={p.name} value={p.name}>{p.name} · {p.group}</option>)}</select></label>
+          <label>Product name<input name="name" required maxLength={120} value={name} onChange={e=>setName(e.target.value)}/></label><label>SKU<input name="sku" required maxLength={64} value={sku} onChange={e=>setSku(e.target.value)}/></label>
+          <label>Unit<input name="unit" required placeholder="Choose or type a unit" maxLength={40} list="ol-stock-units" value={unit} onChange={e=>setUnit(e.target.value)}/></label><datalist id="ol-stock-units">{unitChoices.map(u=><option key={u} value={u}/>)}</datalist>
+          <div className="ol-unit-picks" aria-label="Suggested measurement units">{(suggested.length?suggested:["pieces","litres","kilograms","bags","boxes"]).map(u=><button type="button" className="secondary" aria-pressed={unit===u} key={u} onClick={()=>setUnit(u)}>{u}</button>)}</div>
           <label>Quantity decimal places<input name="precision" defaultValue="3" type="number" min={0} max={6} required/></label><label className="checkbox"><input type="checkbox" name="tracks" defaultChecked/>Track stock</label></> :
-          <label>Product<select name="product_id" required defaultValue=""><option value="">Choose a product</option>{products.filter(p=>action==="price" || p.tracks_stock).map(p=><option key={p.id} value={p.id}>{p.name} · {p.sku}</option>)}</select></label>}
-        {action!=="receipt" ? <label>Selling price<input name="price" required inputMode="decimal"/></label> :
-          <><label>Receipt type<select name="kind"><option value="purchase">Purchase</option><option value="opening">Opening stock</option></select></label><label>Quantity<input name="quantity" required inputMode="decimal"/></label>
+          <label>Product<select name="product_id" required value={receiptProduct} onChange={e=>{setReceiptProduct(e.target.value);setReceiptUnit("");}}><option value="">Choose a product</option>{products.filter(p=>action==="price" || p.tracks_stock).map(p=><option key={p.id} value={p.id}>{p.name} · {p.sku} ({p.unit})</option>)}</select></label>}
+        {action!=="receipt" ? <><p className="ol-help">Prices are recorded in {session.business.currency}.</p><label>Selling price<input name="price" required inputMode="decimal"/></label></> :
+          <><label>Receipt type<select name="kind"><option value="purchase">Purchase</option><option value="opening">Opening stock</option></select></label>{chosen && <><label>Receive stock in<select name="receipt_unit" value={receiptUnit} onChange={e=>setReceiptUnit(e.target.value)}><option value="">{chosen.unit} (base unit)</option>{alternatives.map(u=><option key={u.id} value={u.id}>{u.name} ({u.symbol})</option>)}{chosen.unit==="kilograms" && <option value="bags_kg">Bags — specify kilograms per bag</option>}</select></label>{definedUnits.isError && <p className="ol-help">Additional units are unavailable. You can still use the base unit.</p>}{receiptUnit==="bags_kg" && <label>Kilograms per bag<input name="bag_weight" required inputMode="decimal" placeholder="e.g. 50"/></label>}<p className="ol-help">Stock is stored in {chosen.unit}. {receiptUnit==="bags_kg" ? "Enter the actual weight of each equally sized bag; use separate receipts for different bag sizes.":"The server validates configured unit conversions."}</p></>}
+          <label>Quantity<input name="quantity" required inputMode="decimal"/></label>
           <label>Total purchase cost<input name="purchase_cost" required inputMode="decimal"/></label>
           <label>Supplier discount on this purchase<input name="purchase_discount" inputMode="decimal"/></label>
           <label>Purchase date<input name="purchase_date" type="date"/></label>
@@ -87,25 +122,37 @@ export function Inventory({session, products, refresh}: Shared) {
 }
 
 export function Team({session}: {session:Session}) {
-  const [note,setNote]=useState(""), [token,setToken]=useState(""),[busy,setBusy]=useState(false);
+  const [note,setNote]=useState(""), [link,setLink]=useState(""),[busy,setBusy]=useState(false);
+  const [inviteRole,setInviteRole]=useState("employee"),[delivery,setDelivery]=useState("copy");
+  const [inviteNotice,setInviteNotice]=useState("");
   const [editing,setEditing]=useState<Member>();
-  const members=useQuery({queryKey:["members",...scope(session)],queryFn:({signal})=>api<{results:Member[]}>("auth/members",undefined,undefined,signal),retry:false});
+  const [removing,setRemoving]=useState<Member>();
+  const [teamView,setTeamView]=useState("current"),[teamPage,setTeamPage]=useState(1);
+  const [removalReason,setRemovalReason]=useState("Resigned");
+  const members=useQuery({queryKey:["members",...scope(session),teamView,teamPage],queryFn:({signal})=>api<{results:Member[];count:number;next_page:number|null}>(`auth/members?view=${teamView}&page=${teamPage}`,undefined,undefined,signal),retry:false});
+  const invitations=useQuery({queryKey:["team-invitations",...scope(session)],queryFn:({signal})=>api<{results:{id:number;email:string;role:string;expires_at:string;permissions:string[]}[]}>("auth/team-invitations/list",undefined,undefined,signal),retry:false});
   async function submit(path:string, body:object, onDone?:(r:Record<string,unknown>)=>void) {
-    setBusy(true);setNote("");setToken("");
-    try {const r=await api<Record<string,unknown>>(path,body);onDone?.(r);setNote("Confirmed.");await members.refetch();}
+    setBusy(true);setNote("");
+    try {const r=await api<Record<string,unknown>>(path,body);onDone?.(r);setNote("Confirmed.");await Promise.all([members.refetch(),invitations.refetch()]);}
     catch(error){setNote(errorMessage(error));}finally{setBusy(false);}
   }
   const grants=["inventory","reports","expenses","approve_expenses","reconcile","investigations","employees","corrections","periods","cycles","exports","credit","settings","discounts"];
-  return <><div className="dual"><section className="panel"><h2>Invite a team member</h2><form onSubmit={e=>{const d=fields(e);void submit("auth/invitations",{email:d.email,role:d.role},r=>setToken(String(r.token)));}}>
-    <label>Email<input name="email" type="email" required/></label><label>Role<select name="role"><option value="employee">Employee</option>{session.role==="owner" && <option value="manager">Manager</option>}</select></label>
-    <button disabled={busy}>Create invitation</button></form>{token && <p className="notice">Share this token privately with the invited person.<code className="token">{token}</code></p>}</section>
-    <section className="panel"><h2>Confirm your identity</h2><p>Privileged changes require recent authentication.</p><form onSubmit={e=>{const form=e.currentTarget,d=fields(e);void submit("auth/reauth",{password:d.password,code:d.code},()=>form.reset());}}>
-    <label>Password<input name="password" type="password" required autoComplete="current-password"/></label><label>Authentication code<input name="code" required autoComplete="one-time-code"/></label><button disabled={busy} className="secondary">Confirm identity</button></form></section></div>
-    {note && <p className="notice" role="status">{note}</p>}<section className="panel"><h2>Team members</h2>{members.isError ? <p role="alert">{errorMessage(members.error)}</p> : <ul className="record-list">{members.data?.results.map(m=><li key={m.id}><div><strong>{m.name || m.email}</strong><small>{m.email} · {m.role} · {m.status}</small></div>
-    {m.role!=="owner" && m.id!==session.membership_id && (session.role==="owner" || m.role==="employee") && <button className="secondary" onClick={()=>setEditing(m)}>Review</button>}</li>)}</ul>}</section>
+  const roleLabel=(role:string)=>role==="co_owner" ? "Co-owner" : role==="owner" ? "Original owner" : role==="manager" ? "Administrator" : "Employee";
+  const canManage=(m:Member)=>m.status!=="revoked" && m.role!=="owner" && m.id!==session.membership_id && (m.role!=="co_owner" || (session.role==="owner" && !session.co_owner)) && (session.role==="owner" || (session.permissions.includes("employees") && m.role==="employee"));
+  return <><div className="dual"><section className="panel"><h2>Invite a team member</h2><p>Choose who can join your business. They will verify their own email and create a password.</p><form onSubmit={e=>{e.preventDefault();const d=new FormData(e.currentTarget);setLink("");setInviteNotice("");void submit("auth/team-invitations",{email:d.get("email"),role:inviteRole,delivery,permissions:inviteRole==="manager" ? d.getAll("invite_grant") : []},r=>{setLink(String(r.link));setInviteNotice(r.email_sent ? "Invitation email accepted by the provider. You can also copy the link." : delivery==="email" ? "Email delivery could not be confirmed. Copy the link or issue a new invitation." : "Your private invitation link is ready.");});}}>
+    <label>Email<input name="email" type="email" required/></label><label>Role<select name="role" value={inviteRole} onChange={e=>setInviteRole(e.target.value)}><option value="employee">Employee</option>{session.role==="owner" && <option value="manager">Administrator / manager</option>}{session.role==="owner" && !session.co_owner && <option value="co_owner">Co-owner — full business access</option>}</select></label>
+    {inviteRole==="co_owner" && <p className="notice">A co-owner can see financial records and manage the business. Only the original owner can appoint or remove co-owners.</p>}
+    {inviteRole==="manager" && <fieldset><legend>Administrator access</legend><p>Grant only the functions this person needs.</p><button className="secondary" type="button" onClick={e=>e.currentTarget.form?.querySelectorAll<HTMLInputElement>('input[name="invite_grant"]').forEach(input=>{input.checked=true;})}>Select all admin permissions</button>{grants.map(g=><label className="checkbox" key={g}><input type="checkbox" name="invite_grant" value={g}/>{g.replaceAll("_"," ")}</label>)}</fieldset>}
+    <label>How to share<select value={delivery} onChange={e=>setDelivery(e.target.value)}><option value="copy">Create a link to copy</option><option value="email">Send an invitation email</option></select></label><button disabled={busy}>{delivery==="email"?"Send invitation":"Create invitation link"}</button></form>
+    {link && <div className="notice"><p>{inviteNotice}</p><label>Private invitation link<input readOnly value={link} onFocus={e=>e.currentTarget.select()}/></label><button className="secondary" type="button" onClick={()=>{if(!navigator.clipboard){setInviteNotice("Select the link and copy it manually.");return;}void navigator.clipboard.writeText(link).then(()=>setInviteNotice("Link copied. Share it privately.")).catch(()=>setInviteNotice("Select the link and copy it manually."));}}>Copy invitation link</button><p>Expires after 48 hours. The recipient must verify the invited email.</p></div>}</section>
+    <section className="panel"><h2>Confirm your identity</h2><p>Privileged changes require recent authentication.</p><form onSubmit={e=>{const form=e.currentTarget,d=fields(e);void submit("auth/reauth",{password:d.password,...(session.local_password_only ? {} : {code:d.code})},()=>form.reset());}}>
+    <label>Password<input name="password" type="password" required autoComplete="current-password"/></label>{!session.local_password_only && <label>Authentication code<input name="code" required autoComplete="one-time-code"/></label>}<button disabled={busy} className="secondary">Confirm identity</button></form></section></div>
+    {note && <p className="notice" role="status">{note}</p>}<section className="panel"><h2>Pending invitations</h2>{invitations.isError ? <p role="alert">{errorMessage(invitations.error)}</p> : invitations.isPending ? <p>Loading invitations…</p> : invitations.data?.results.length ? <ul className="record-list">{invitations.data.results.map(i=><li key={i.id}><div><strong>{i.email}</strong><small>{roleLabel(i.role)} · expires {new Date(i.expires_at).toLocaleString()}</small></div><button type="button" disabled={busy} className="secondary" onClick={()=>{if(window.confirm("Revoke this invitation? The link will stop working.")){setLink("");void submit("auth/team-invitations/"+i.id+"/revoke",{});}}}>Revoke invitation</button></li>)}</ul> : <p className="empty">No active invitations.</p>}</section><section className="panel"><h2>Team members</h2><div className="actions"><button type="button" className="secondary" aria-pressed={teamView==="current"} onClick={()=>{setTeamView("current");setTeamPage(1);setEditing(undefined);setRemoving(undefined);}}>Current team</button><button type="button" className="secondary" aria-pressed={teamView==="former"} onClick={()=>{setTeamView("former");setTeamPage(1);setEditing(undefined);setRemoving(undefined);}}>Former team members</button></div><p>Remove access when someone leaves. Their historical sales and financial records are retained.</p>{members.isError ? <p role="alert">{errorMessage(members.error)}</p> : <ul className="record-list">{members.data?.results.map(m=><li key={m.id}><div><strong>{m.name || m.email}</strong><small>{m.email} · {roleLabel(m.role)} · {m.status==="revoked" ? "Removed" : m.status}</small></div>
+    {canManage(m) && <div className="actions"><button type="button" className="secondary" disabled={busy} onClick={()=>{setRemoving(undefined);setEditing(m);}}>Review</button><button type="button" className="secondary" disabled={busy} onClick={()=>{setEditing(undefined);setRemovalReason("Resigned");setRemoving(m);}}>Remove access</button></div>}</li>)}</ul>}{!members.isPending && !members.isError && !members.data?.results.length && <p className="empty">No members in this list.</p>}<div className="actions"><button type="button" className="secondary" disabled={busy || teamPage===1} onClick={()=>setTeamPage(p=>p-1)}>Previous page</button><button type="button" className="secondary" disabled={busy || !members.data?.next_page} onClick={()=>setTeamPage(p=>p+1)}>Next page</button></div></section>
+    {removing && <section className="panel narrow" aria-label="Confirm removal"><h2>Remove {removing.name || removing.email}?</h2><p>This permanently removes access to this business. Existing sales, expenses and audit history are kept. For temporary absence, use Review and suspend the account instead.</p><form onSubmit={e=>{e.preventDefault();void submit("auth/members/"+removing.id,{status:"revoked",reason:removalReason},()=>setRemoving(undefined));}}><label>Reason for removal<select value={removalReason} onChange={e=>setRemovalReason(e.target.value)}>{["Resigned","Employment ended","Contract ended","Access no longer needed","Other"].map(reason=><option key={reason}>{reason}</option>)}</select></label><div className="actions"><button disabled={busy}>Confirm remove access</button><button type="button" className="secondary" disabled={busy} onClick={()=>setRemoving(undefined)}>Cancel</button></div></form></section>}
     {editing && <section className="panel narrow"><h2>Review {editing.name || editing.email}</h2><form key={editing.id} onSubmit={e=>{e.preventDefault();const d=new FormData(e.currentTarget);void submit("auth/members/"+editing.id,{status:d.get("status"),...(editing.role==="manager" ? {permissions:d.getAll("grant")} : {})},()=>setEditing(undefined));}}>
-      <label>Account status<select name="status" defaultValue={editing.status}>{["approved","pending","rejected","suspended","revoked"].map(s=><option key={s}>{s}</option>)}</select></label>
-      {editing.role==="manager" && <fieldset><legend>Individual permissions</legend>{grants.map(g=><label className="checkbox" key={g}><input type="checkbox" name="grant" value={g} defaultChecked={editing.permissions.includes(g)}/>{g.replace("_"," ")}</label>)}</fieldset>}
+      <label>Account status<select name="status" defaultValue={editing.status}>{(({pending:["pending","approved","rejected"],approved:["approved","suspended"],suspended:["suspended","approved"],rejected:["rejected","pending"]} as Record<string,string[]>)[editing.status] ?? [editing.status]).map(s=><option key={s}>{s}</option>)}</select></label>
+      {editing.role==="manager" && <fieldset><legend>Admin permissions</legend><p>Choose exactly what this administrator can manage. Full access includes financial reports, inventory and corrections.</p><button type="button" className="secondary" onClick={e=>e.currentTarget.form?.querySelectorAll<HTMLInputElement>('input[name="grant"]').forEach(input=>{input.checked=true;})}>Select all admin permissions</button>{grants.map(g=><label className="checkbox" key={g}><input type="checkbox" name="grant" value={g} defaultChecked={editing.permissions.includes(g)}/>{g.replace("_"," ")}</label>)}</fieldset>}
       <div className="actions"><button disabled={busy}>Save decision</button><button type="button" className="secondary" onClick={()=>setEditing(undefined)}>Cancel</button></div></form></section>}</>;
 }
 

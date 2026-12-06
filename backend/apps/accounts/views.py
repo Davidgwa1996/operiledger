@@ -14,7 +14,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 
 from apps.business.models import BusinessLogo
 
-from .access import permissions_for, require
+from .access import PRIVILEGED_ROLES, permissions_for, require
 from .factors import audit, consume_recovery, consume_totp, enrollment_secret, recovery_codes
 from .http import endpoint, payload, string
 from .models import Membership, User
@@ -24,8 +24,10 @@ from .throttle import allow_attempt
 def session_document(member):
     return {
         "authenticated": True,
+        **({"local_password_only": True} if settings.LOCAL_PASSWORD_ONLY else {}),
         "membership_id": member.pk,
-        "role": member.role,
+        "role": "owner" if member.role == Membership.Role.CO_OWNER else member.role,
+        **({"co_owner": True} if member.role == Membership.Role.CO_OWNER else {}),
         "permissions": sorted(permissions_for(member)),
         "user": {"id": member.user_id, "email": member.user.email, "name": member.user.name},
         "business": {
@@ -98,11 +100,14 @@ def sign_in(request):
         if len(choices) != 1:
             return invalid()
         member = choices[0]
-        privileged = member.role in (Membership.Role.OWNER, Membership.Role.MANAGER)
-        if member.role == Membership.Role.OWNER and (member.business.owner_id != user.pk or not user.totp_confirmed):
+        privileged = member.role in PRIVILEGED_ROLES
+        local_password = settings.LOCAL_PASSWORD_ONLY
+        if member.role == Membership.Role.OWNER and (
+            member.business.owner_id != user.pk or (not local_password and not user.totp_confirmed)
+        ):
             return invalid()
         enrolled = False
-        if privileged:
+        if privileged and not local_password:
             if not code:
                 challenge = {"authenticated": False, "mfa_required": True}
                 if not user.totp_confirmed:
@@ -114,7 +119,8 @@ def sign_in(request):
         login(request, user, backend="django.contrib.auth.backends.ModelBackend")
         request.session["membership_id"] = member.pk
         request.session["membership_version"] = member.session_version
-        request.session["mfa_verified_at"] = time.time() if privileged else 0
+        request.session["mfa_verified_at"] = time.time() if privileged and not local_password else 0
+        request.session["local_password_only"] = local_password
         request.session["reauth_at"] = time.time()
         result = session_document(member)
         if enrolled:
@@ -140,10 +146,13 @@ def reauth(request):
         user = User.objects.select_for_update().get(pk=member.user_id)
         if not user.check_password(string(data, "password", 256, trim=False)):
             return invalid()
-        if member.role in (Membership.Role.OWNER, Membership.Role.MANAGER):
+        if member.role in PRIVILEGED_ROLES and not settings.LOCAL_PASSWORD_ONLY:
             if not factor(user, member, string(data, "code", 64)):
                 return invalid()
             request.session["mfa_verified_at"] = time.time()
+        if settings.LOCAL_PASSWORD_ONLY:
+            request.session["local_password_only"] = True
+            request.session["mfa_verified_at"] = 0
         request.session["reauth_at"] = time.time()
         request.session.cycle_key()
         return JsonResponse(session_document(member))
@@ -178,7 +187,7 @@ def reset_password(request):
 def replace_authenticator(request):
     """Keep the old factor valid until its replacement has been demonstrated."""
     member = require(request)
-    if member.role not in (Membership.Role.OWNER, Membership.Role.MANAGER):
+    if member.role not in PRIVILEGED_ROLES:
         raise PermissionDenied("This account does not use a required authenticator.")
     if not allow_attempt(request, member.user.email):
         return limited()

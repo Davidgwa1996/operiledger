@@ -1,5 +1,7 @@
 export type Session = {
   authenticated: true;
+  local_password_only?: boolean;
+  co_owner?: boolean;
   membership_id: number;
   role: "owner" | "manager" | "employee";
   permissions: string[];

@@ -8,15 +8,19 @@ from django.urls import path
 
 from apps.accounts.access import require
 from apps.investigations.evidence import MAX_INPUT, clean_image
-from apps.ledger.models import Journal
+from apps.ledger.models import Journal, Product
 from apps.ledger.posting import PostingError, execute, fields, label
 from apps.ledger.views import api, mutation
 
+from .currencies import CURRENCIES
 from .models import BusinessLogo, Location, validate_timezone
 
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-CURRENCIES = ("KES", "USD", "GBP", "EUR", "ZAR", "TZS", "GHS", "NGN", "CAD", "AUD", "INR")
 TIME = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
+
+
+def currency_locked(business):
+    return Journal.objects.filter(business=business).exists() or Product.objects.filter(business=business).exists()
 
 
 def update_profile(context, data):
@@ -30,12 +34,12 @@ def update_profile(context, data):
     except ValidationError as exc:
         raise PostingError("Use a valid IANA timezone.") from exc
     if data["currency"] != business.currency:
-        if context["actor"].user_id != business.owner_id:
-            raise PostingError("Only the original owner may change currency.", 403)
+        if context["actor"].role not in ("owner", "co_owner"):
+            raise PostingError("Only a business owner may change currency.", 403)
         if data["currency"] not in CURRENCIES:
             raise PostingError("Select a supported two-decimal currency.")
-        if Journal.objects.filter(business=business).exists():
-            raise PostingError("Posted financial records require a formal currency migration.", 409)
+        if currency_locked(business):
+            raise PostingError("Existing product prices or financial records require a formal currency migration.", 409)
         business.currency = data["currency"]
     hours = data["operating_hours"]
     if not isinstance(hours, dict) or set(hours) - set(DAYS):
@@ -59,7 +63,7 @@ def profile(request):
     business = member.business
     return JsonResponse({"name":business.name, "category":business.category, "currency":business.currency,
         "currencies":sorted(set(CURRENCIES) | {business.currency}), "timezone":business.timezone,
-        "currency_locked":Journal.objects.filter(business=business).exists(),
+        "currency_locked":currency_locked(business),
         "operating_hours":business.operating_hours, "has_logo":BusinessLogo.objects.filter(business=business).exists(),
         "locations":list(business.locations.order_by("name").values_list("name",flat=True))})
 

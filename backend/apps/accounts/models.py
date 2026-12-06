@@ -36,6 +36,7 @@ class User(AbstractBaseUser):
 class Membership(models.Model):
     class Role(models.TextChoices):
         OWNER = "owner"
+        CO_OWNER = "co_owner", "Co-owner"
         MANAGER = "manager"
         EMPLOYEE = "employee"
 
@@ -58,7 +59,7 @@ class Membership(models.Model):
             models.UniqueConstraint(fields=["business", "user"], name="member_business_user"),
             models.UniqueConstraint(fields=["business", "id"], name="member_business_id"),
             models.UniqueConstraint(fields=["business"], condition=Q(role="owner"), name="single_business_owner"),
-            models.CheckConstraint(condition=Q(role__in=["owner", "manager", "employee"]), name="member_role_valid"),
+            models.CheckConstraint(condition=Q(role__in=["owner", "co_owner", "manager", "employee"]), name="member_role_valid"),
             models.CheckConstraint(condition=Q(status__in=["pending", "approved", "rejected", "suspended", "revoked"]), name="member_status_valid"),
         ]
 
@@ -71,6 +72,9 @@ class Invitation(models.Model):
     expires_at = models.DateTimeField()
     used_at = models.DateTimeField(null=True)
     issued_by = models.ForeignKey(Membership, on_delete=models.PROTECT)
+    verified_flow = models.BooleanField(default=False)
+    grants = models.JSONField(default=list)
+    revoked_at = models.DateTimeField(null=True)
 
 
 class RecoveryCode(models.Model):

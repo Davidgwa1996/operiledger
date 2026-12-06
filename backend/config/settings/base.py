@@ -63,6 +63,8 @@ REST_FRAMEWORK = {
 }
 
 # Owner registration is closed unless explicitly enabled by a safe environment.
+LOCAL_PASSWORD_ONLY = False
+INVITATION_PUBLIC_ORIGIN = os.environ.get("INVITATION_PUBLIC_ORIGIN", "").strip()
 OWNER_SIGNUP_MODE = "disabled"
 OWNER_SIGNUP_DAILY_LIMIT = min(250, max(1, int(os.environ.get("OWNER_SIGNUP_DAILY_LIMIT", "240"))))
 OWNER_SIGNUP_PROVIDER = os.environ.get("OWNER_SIGNUP_PROVIDER", "resend").strip().lower()

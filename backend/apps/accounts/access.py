@@ -1,5 +1,6 @@
 import time
 
+from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.db import connection
 
@@ -12,8 +13,14 @@ MANAGER_GRANTS = frozenset({
 })
 
 
+OWNER_ROLES = (Membership.Role.OWNER, Membership.Role.CO_OWNER)
+PRIVILEGED_ROLES = (*OWNER_ROLES, Membership.Role.MANAGER)
+
+
 def permissions_for(member):
     if member.role == Membership.Role.OWNER and member.business.owner_id == member.user_id:
+        return EMPLOYEE_PERMISSIONS | MANAGER_GRANTS
+    if member.role == Membership.Role.CO_OWNER:
         return EMPLOYEE_PERMISSIONS | MANAGER_GRANTS
     if member.role == Membership.Role.MANAGER:
         return EMPLOYEE_PERMISSIONS | (MANAGER_GRANTS & set(member.permissions))
@@ -38,14 +45,15 @@ def require(request, permission=None, recent=False):
     ).first()
     if not member or member.session_version != request.session.get("membership_version"):
         raise PermissionDenied("Sign in with an approved account.")
-    privileged = member.role in (Membership.Role.OWNER, Membership.Role.MANAGER)
-    if privileged and (not member.user.totp_confirmed or not request.session.get("mfa_verified_at")):
+    privileged = member.role in PRIVILEGED_ROLES
+    local_password = settings.LOCAL_PASSWORD_ONLY and request.session.get("local_password_only") is True
+    if privileged and not local_password and (not member.user.totp_confirmed or not request.session.get("mfa_verified_at")):
         raise PermissionDenied("Authenticator verification is required.")
     if member.role == Membership.Role.OWNER and member.business.owner_id != member.user_id:
         raise PermissionDenied("Original owner verification failed.")
     if permission and not can(member, permission):
         raise PermissionDenied("Your account does not have this permission.")
-    verified_at = request.session.get("mfa_verified_at" if privileged else "reauth_at", 0)
+    verified_at = request.session.get("mfa_verified_at" if privileged and not local_password else "reauth_at", 0)
     if recent and not (0 <= time.time() - verified_at <= 600):
         raise PermissionDenied("Confirm your identity again to continue.")
     return member

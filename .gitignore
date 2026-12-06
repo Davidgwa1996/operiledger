@@ -44,3 +44,6 @@ debug.log
 backend/staticfiles/
 .DS_Store
 Thumbs.db
+
+# Encrypted database recovery archives
+*.olb

@@ -29,6 +29,7 @@ export default defineConfig({
     command: "python ../scripts/e2e_server.py",
     url: "http://127.0.0.1:8765/health/ready",
     reuseExistingServer: false,
+    gracefulShutdown: { signal: "SIGTERM", timeout: 25000 },
     timeout: 90000,
   },
 });

@@ -134,7 +134,7 @@ def verify():
     print("Verified restored MFA, permissions, evidence, messages, allocations, customer and supplier credit notes, discounts and ledger.")
 
 
-if target["NAME"] == "operiledger_test":
+if target["NAME"].startswith("drill_"):
     seed()
 else:
     verify()

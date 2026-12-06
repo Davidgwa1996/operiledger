@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
-import { api, ApiError, errorMessage } from "./api";
+import { useQueryClient } from "@tanstack/react-query";
+import { api, ApiError, errorMessage, type AuthState } from "./api";
 
 export type FormValues = Record<string, string>;
 type Props<T> = {
@@ -40,7 +41,9 @@ export function Amount({name="amount",label="Amount",value}:{name?:string;label?
 }
 
 export function Reauth() {
+  const session=useQueryClient().getQueryData<AuthState>(["session"]);
+  const localPassword=session?.authenticated && session.local_password_only;
   return <details className="panel"><summary>Confirm identity for privileged changes</summary><CommandForm endpoint="auth/reauth" noKey label="Confirm identity">
-    <label>Password<input required type="password" name="password" autoComplete="current-password"/></label><label>Authentication code<input required name="code" autoComplete="one-time-code"/></label>
+    <label>Password<input required type="password" name="password" autoComplete="current-password"/></label>{!localPassword && <label>Authentication code<input required name="code" autoComplete="one-time-code"/></label>}
   </CommandForm></details>;
 }

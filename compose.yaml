@@ -23,6 +23,8 @@ services:
       - business-dev:/var/lib/postgresql/data
   test-db:
     <<: *postgres
+    # Test and recovery transactions can lock hundreds of relations.
+    command: ["postgres", "-c", "max_locks_per_transaction=512"]
     environment:
       POSTGRES_USER: test_runner
       POSTGRES_DB: operiledger_test
@@ -35,6 +37,8 @@ services:
     ports: ["127.0.0.1:${OPERILEDGER_HTTP_PORT:-8000}:8000"]
     environment:
       <<: *dev-env
+      LOCAL_PASSWORD_ONLY: ${LOCAL_PASSWORD_ONLY:-0}
+      INVITATION_PUBLIC_ORIGIN: ${INVITATION_PUBLIC_ORIGIN:-}
       OWNER_SIGNUP_ENABLED: ${OWNER_SIGNUP_ENABLED:-0}
       OWNER_SIGNUP_PROVIDER: ${OWNER_SIGNUP_PROVIDER:-brevo}
       OWNER_SIGNUP_EMAIL_KEY: ${OWNER_SIGNUP_EMAIL_KEY:-}

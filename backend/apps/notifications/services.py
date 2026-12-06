@@ -43,7 +43,9 @@ EVENTS = {
 
 
 def recipients(event):
-    members = {event.business.owner_id}
+    members = set(Membership.objects.filter(
+        business_id=event.business_id, role__in=["owner", "co_owner"], status="approved",
+    ).values_list("user_id", flat=True))
     case = None
     if event.action == "investigation":
         case = Investigation.objects.filter(id=event.target, business_id=event.business_id).select_related("assignee").first()

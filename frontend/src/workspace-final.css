@@ -1,0 +1,23 @@
+/* Scoped to signed-in workspace; the public landing page is unchanged. */
+.workspace .content{max-width:1440px;gap:clamp(16px,2vw,24px)}
+.workspace .topbar{position:sticky;top:0;z-index:6;box-shadow:0 3px 16px #10284508}
+.workspace .panel,.workspace .metric{border-radius:18px;box-shadow:0 5px 20px #17345a08}
+.workspace .metric{min-height:128px;align-content:start;gap:10px;padding:clamp(14px,2vw,22px)}
+.workspace .metric strong{font-size:clamp(1.15rem,1.75vw,1.75rem);letter-spacing:-.035em}
+.workspace .ol-dashboard-intro{padding:clamp(20px,3vw,32px);border-radius:20px}
+.workspace .ol-shortcut-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
+.workspace .ol-shortcut{min-height:86px;box-shadow:0 3px 12px #142c4808}
+.workspace .ol-shortcut:hover,.workspace .metric:hover{outline:2px solid var(--blue);outline-offset:1px}
+.workspace .ol-financial-summary{gap:14px}.workspace .ol-financial-total{min-width:0;padding:18px;border-radius:14px}
+.workspace .ol-financial-total strong{font-size:clamp(1.1rem,1.8vw,1.65rem);overflow-wrap:anywhere}
+.workspace .panel-heading h2{letter-spacing:-.025em}.workspace table th{font-size:.75rem;text-transform:uppercase;letter-spacing:.045em}
+.workspace .table-scroll tbody tr:hover{background:var(--field)}
+.workspace .ol-row-actions{display:flex;flex-wrap:wrap;gap:7px;min-width:220px}
+.workspace .ol-row-actions button{min-height:42px;padding:8px 11px;font-size:.8rem;white-space:nowrap}
+.workspace .ol-archive-action{color:#a23b37}.workspace.night .ol-archive-action{color:#ffb0a8}
+.workspace .ol-product-editor{max-width:700px;border-inline-start:4px solid var(--blue);display:grid;gap:14px}
+.workspace .ol-test-mode{font-size:.8rem;color:var(--dim);padding:9px 12px;border:1px dashed var(--line);border-radius:9px}
+.ol-join-choice{display:grid;gap:12px}.ol-join-choice button{white-space:normal;text-align:left}
+@media(max-width:760px){.workspace .topbar{position:static}.workspace .ol-shortcut-grid{grid-template-columns:1fr 1fr}.workspace .ol-shortcut{min-height:100px}.workspace .ol-row-actions{min-width:135px}.workspace .ol-row-actions button{min-height:44px}.workspace .ol-financial-total{padding:12px}}
+@media(max-width:380px){.workspace .ol-shortcut-grid{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.workspace *{scroll-behavior:auto!important;transition:none!important}}

@@ -17,7 +17,7 @@ function authenticatorCode(base32: string) {
 }
 
 async function signIn(page: Page, creds: Credentials) {
-  await page.goto("/");
+  await page.goto("/login");
   await page.getByLabel("Email", {exact: true}).fill(creds.email);
   await page.getByLabel("Password", {exact: true}).fill(creds.password);
   await page.getByRole("button", {name: "Sign in", exact: true}).click();
@@ -45,6 +45,23 @@ async function confirmAction(page: Page, button: Locator, endpoint: string) {
   return response;
 }
 
+// Select the exact product created by this test, independently of display formatting.
+async function selectCreatedStockProduct(page: Page, response: Awaited<ReturnType<typeof confirmAction>>, name: string, sku: string) {
+  const product = await response.json() as {id: string; name: string; sku: string; unit: string; tracks_stock: boolean};
+  expect(product).toMatchObject({name, sku, unit: "litres", tracks_stock: true});
+  expect(product.id).toEqual(expect.any(String));
+  expect(product.id).not.toBe("");
+  await expect(page.getByText(/Confirmed product/)).toBeVisible();
+  await page.getByRole("button", {name: "Receive stock"}).click();
+  const select = page.locator('select[name="product_id"]');
+  await select.selectOption({value: product.id});
+  await expect(select).toHaveValue(product.id);
+  const selected = select.locator("option:checked");
+  await expect(selected).toContainText(name);
+  await expect(selected).toContainText(sku);
+  await expect(selected).toContainText(product.unit);
+}
+
 test("landed fuel costs, operating profit, claim review and independent collections", async ({page, browser, baseURL}) => {
   test.setTimeout(150000);
   const fixture = JSON.parse(readFileSync(process.env.OPERILEDGER_E2E_FIXTURE!, "utf8")).financial;
@@ -67,9 +84,8 @@ test("landed fuel costs, operating profit, claim review and independent collecti
   await page.getByLabel("SKU").fill("FUEL-ACCEPT");
   await page.getByLabel("Unit", {exact: true}).fill("litres");
   await page.getByLabel("Selling price").fill("180");
-  await confirmAction(page, page.getByRole("button", {name: "Create product"}), "products/");
-  await page.getByRole("button", {name: "Receive stock"}).click();
-  await page.locator('select[name="product_id"]').selectOption({label: "Forecourt diesel · FUEL-ACCEPT"});
+  const createdProduct = await confirmAction(page, page.getByRole("button", {name: "Create product"}), "products/");
+  await selectCreatedStockProduct(page, createdProduct, "Forecourt diesel", "FUEL-ACCEPT");
   await page.getByLabel("Quantity", {exact: true}).fill("10000");
   await page.getByLabel("Total purchase cost").fill("1500000");
   await page.getByLabel("Inbound transport").fill("40000");
@@ -195,10 +211,8 @@ test("owner receives stock; employee recovers a committed sale after a lost resp
   await page.getByLabel("SKU").fill("E2E-DIESEL");
   await page.getByLabel("Unit", {exact: true}).fill("litres");
   await page.getByLabel("Selling price").fill("180.00");
-  await page.getByRole("button", {name: "Create product"}).click();
-  await expect(page.getByText(/Confirmed product/)).toBeVisible();
-  await page.getByRole("button", {name: "Receive stock"}).click();
-  await page.locator('select[name="product_id"]').selectOption({label: "Synthetic diesel · E2E-DIESEL"});
+  const createdProduct = await confirmAction(page, page.getByRole("button", {name: "Create product"}), "products/");
+  await selectCreatedStockProduct(page, createdProduct, "Synthetic diesel", "E2E-DIESEL");
   await page.locator('select[name="kind"]').selectOption("opening");
   await page.getByLabel("Quantity", {exact: true}).fill("10000");
   await page.getByLabel("Total purchase cost").fill("1500000.00");
@@ -333,4 +347,14 @@ test("installed worker serves a generic offline screen and caches only public re
   await context.setOffline(false);
   await page.getByRole("link", {name: "Reconnect to OperiLedger"}).click();
   await expect(page.getByRole("heading", {name: "Overview"})).toBeVisible();
+});
+
+
+test("public landing page, sign in and registration navigation", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", {name:/Record sales.*Track stock.*Know your profit/i})).toBeVisible();
+  await page.getByRole("navigation", {name:"Account access"}).getByRole("link", {name:"Sign in"}).click();
+  await expect(page.getByRole("heading",{name:"Sign in",exact:true})).toBeVisible();
+  await page.getByRole("link",{name:"Back to website"}).click();
+  await expect(page.getByRole("navigation",{name:"Account access"})).toBeVisible();
 });

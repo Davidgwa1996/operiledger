@@ -16,6 +16,7 @@ from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
 from django.http import JsonResponse
 
+from apps.business.currencies import CURRENCIES
 from apps.business.models import Business
 from apps.catalog.units import seed
 
@@ -26,7 +27,6 @@ from .throttle import allow_attempt
 from .views import limited
 
 TOKEN_AGE = 1200
-CURRENCIES = {"KES", "GBP", "USD", "EUR", "ZAR", "CAD", "AUD", "NGN", "GHS"}
 # The present ledger has two-decimal monetary precision; currencies with different
 # conventions must be assessed before enabling them in this registration flow.
 
@@ -59,6 +59,10 @@ def send_verification(email, token):
     text = (f"Your OperiLedger code is: {token}\n\n"
             "Enter it in the same browser within 20 minutes. Do not share it.\n"
             "If you did not request this code, ignore this email.")
+    send_message(email, subject, text)
+
+
+def send_message(email, subject, text, html=None):
     headers = {"Content-Type": "application/json", "User-Agent": "OperiLedger/1.1"}
     if settings.OWNER_SIGNUP_PROVIDER == "brevo":
         url = "https://api.brevo.com/v3/smtp/email"
@@ -71,6 +75,8 @@ def send_verification(email, token):
         body = {"from": settings.OWNER_SIGNUP_FROM, "to": [email], "subject": subject, "text": text}
     else:
         raise OSError("Email provider not configured")
+    if html:
+        body["htmlContent" if settings.OWNER_SIGNUP_PROVIDER == "brevo" else "html"] = html
     request = Request(url, data=json.dumps(body).encode(), method="POST", headers=headers)
     with urlopen(request, timeout=8) as response:
         if not 200 <= response.status < 300:
@@ -114,7 +120,7 @@ def check_verification(request, email, token):
 
 @endpoint("GET")
 def availability(request):
-    return JsonResponse({"mode": mode()})
+    return JsonResponse({"mode": mode(), **({"local_password_only": True} if settings.LOCAL_PASSWORD_ONLY else {})})
 
 
 @endpoint("POST")
@@ -157,8 +163,12 @@ def enroll(request):
         raise ValidationError("Verification code is incorrect or expired. Use the latest code in the same browser.")
     if User.objects.filter(email__iexact=email).exists():
         raise ValidationError("An account already exists. Sign in or use account recovery.")
-    secret = pyotp.random_base32()
     request.session.cycle_key()
+    if settings.LOCAL_PASSWORD_ONLY:
+        request.session["owner_signup_proof"] = digest("owner-signup", token)
+        request.session.pop("owner_signup_factor", None)
+        return JsonResponse({"local_password_only": True})
+    secret = pyotp.random_base32()
     request.session["owner_signup_proof"] = digest("owner-signup", token)
     request.session["owner_signup_factor"] = Fernet(settings.FIELD_ENCRYPTION_KEY).encrypt(secret.encode()).decode()
     return JsonResponse({"enrollment_secret": secret})
@@ -167,7 +177,9 @@ def enroll(request):
 @endpoint("POST")
 def finish(request):
     require_signup(request)
-    data = payload(request, ("email", "token", "name", "password", "business_name", "category", "currency", "timezone", "code"))
+    data = payload(
+        request, ("email", "token", "name", "password", "business_name", "category", "currency", "timezone"), ("code",),
+    )
     email = string(data, "email", 254).lower()
     if not allow_attempt(request, "owner-signup-finish:" + email):
         return limited()
@@ -175,10 +187,13 @@ def finish(request):
     if not check_verification(request, email, token) or request.session.get("owner_signup_proof") != digest("owner-signup", token):
         raise ValidationError("Verify your email in this browser before creating the account.")
     pending = request.session.get("owner_signup_factor")
-    if not pending:
+    if not pending and not settings.LOCAL_PASSWORD_ONLY:
         raise ValidationError("Start authenticator setup again.")
     password = string(data, "password", 256, trim=False)
-    user = User(email=email, name=string(data, "name", 120), totp_ciphertext=pending.encode())
+    user = User(
+        email=email, name=string(data, "name", 120),
+        totp_ciphertext=b"" if settings.LOCAL_PASSWORD_ONLY else pending.encode(),
+    )
     validate_password(password, user)
     currency = string(data, "currency", 3)
     if currency not in CURRENCIES:
@@ -193,7 +208,7 @@ def finish(request):
             business.full_clean(exclude=["operating_hours", "financial_settings", "inventory_settings", "notification_preferences"])
             business.save()
             member = Membership.objects.create(business=business, user=user, role=Membership.Role.OWNER, status=Membership.Status.APPROVED)
-            if not consume_totp(user, string(data, "code", 6)):
+            if not settings.LOCAL_PASSWORD_ONLY and not consume_totp(user, string(data, "code", 6)):
                 raise ValidationError("Authenticator code could not be verified. Try the current code.")
             seed(business)
             codes = recovery_codes(user)
