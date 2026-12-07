@@ -14,6 +14,7 @@ import "./polish.css";
 import "./workspace-modern.css";
 import "./workspace-final.css";
 import "./workspace-r4.css";
+import "./workspace-r5.css";
 import { PersonalAccount } from "./PersonalAccount";
 import { WorkspaceGuide } from "./WorkspaceGuide";
 import { Button } from "./components/ui/button";

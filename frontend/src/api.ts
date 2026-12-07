@@ -13,11 +13,13 @@ export type AuthState = Session | { authenticated: false; mfa_required?: boolean
 export type Product = {
   id: string; sku: string; name: string; unit: string; price: string; price_version: number;
   tracks_stock: boolean; quantity_precision: number; available: string | null;
+  average_unit_cost?:string|null;
   barcode?:string; active?:boolean; reorder_threshold?:string|null; low_stock?:boolean; unit_id?:string|null; tank_capacity?:string|null;
 };
 export type Sale = {
   id: string; total: string; currency: string; created_at: string; business_date: string;
   voided?: boolean;
+  original_gross_profit?: string;
   credit_at_sale?:string; credit_due_date?:string|null;
   items: { product_id: string; name: string; unit: string; price: string; quantity: string; total: string; discount?:string }[];
   payments: { id?: string; method: string; amount: string; reference: string; status: string; revised_method?: string; revised_reference?: string }[];
@@ -80,7 +82,8 @@ export function centsPreview(quantity: string, price: string): bigint | undefine
 }
 
 export function amountFromCents(cents: bigint) {
-  return (cents / 100n).toString() + "." + (cents % 100n).toString().padStart(2, "0");
+  const absolute=cents<0n ? -cents : cents;
+  return (cents<0n ? "-" : "") + (absolute / 100n).toString() + "." + (absolute % 100n).toString().padStart(2, "0");
 }
 
 export function scope(session: Session) {

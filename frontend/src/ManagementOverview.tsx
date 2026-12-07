@@ -1,3 +1,4 @@
+import { motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -26,6 +27,7 @@ function Figures({title, rows}: {title: string; rows: Figure[]}) {
 }
 
 export default function ManagementOverview({session, day}: {session: Session; day: string}) {
+  const reducedMotion=useReducedMotion();
   const [start, setStart] = useState(day);
   const [end, setEnd] = useState(day);
   const valid = Boolean(start && end && start <= end);
@@ -55,6 +57,7 @@ export default function ManagementOverview({session, day}: {session: Session; da
   return <section className="period-overview" aria-label="Management performance"><div className="panel">
     <div className="panel-heading"><h2>Financial performance</h2><p>Calculated automatically from confirmed sales, stock purchases and posted business costs.</p><Link className="inline-link" to={"/reports?" + search}>Open statements</Link></div>
     <ReportPeriod day={day} start={start} end={end} onChange={(from, through) => {setStart(from); setEnd(through);}}/>
+    {valid && !query.isError && pnl && <motion.div className="ol-net-profit" initial={reducedMotion ? false : {opacity:0,y:5}} animate={{opacity:1,y:0}} transition={{duration:.2}}><span>NET PROFIT / LOSS · SELECTED PERIOD</span><strong>{pnl.after_tax == null ? "Unavailable" : money(pnl.after_tax,currency)}</strong><p>After posted operating costs, finance expenses and recorded income tax. Not your cash balance.</p><div className="grid grid-cols-1 gap-2 sm:grid-cols-3"><span>Gross profit <b>{pnl.gross_profit == null ? "Unavailable" : money(pnl.gross_profit,currency)}</b></span><span>Finance costs <b>{pnl.finance_expense == null ? "Unavailable" : money(pnl.finance_expense,currency)}</b></span><span>Recorded tax <b>{pnl.tax_expense == null ? "Unavailable" : money(pnl.tax_expense,currency)}</b></span></div><Link to={report("profit-loss")}>View profit and loss statement</Link><small>Figures are only as complete as your posted records. Review missing expenses and tax before closing the period.</small></motion.div>}
     {valid && !query.isError && pnl && <div className="ol-financial-summary" aria-label="Selected period totals">{[{label:"Sales after discounts",value:pnl.net_revenue,detail:"Money earned from sales",tone:"blue"},{label:"Cost of items sold",value:pnl.cogs,detail:"Buying and acquisition costs",tone:"amber"},{label:"Operating costs",value:pnl.operating_expenses,detail:"Costs of running the business",tone:"violet"},{label:"Operating profit or loss",value:pnl.operating_profit,detail:"Before applicable finance costs and tax",tone:pnl.operating_profit?.startsWith("-") ? "ol-loss":"green"}].map(item=><div key={item.label} className={"ol-financial-total "+item.tone}><span>{item.label}</span><strong>{item.value == null ? "Unavailable" : money(item.value,currency)}</strong><small>{item.detail}</small></div>)}</div>}
     {!valid ? <p role="alert">Choose an ordered date range.</p> : query.error ? <p role="alert">{errorMessage(query.error)}</p> :
       !financial ? <p role="status">Loading posted figures…</p> : <div className="financial-chart" aria-label={"Posted performance in " + currency}>

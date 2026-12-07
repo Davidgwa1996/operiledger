@@ -71,10 +71,20 @@ def test_owner_edits_archives_and_employee_cannot_elevate_role(settings):
     assert post(owner, f"members/{membership.pk}", {"status": "approved"}).status_code == 200
     assert post(staff, "login", {"email": "staff@example.test", "password": password}).json()["role"] == "employee"
     assert staff.get("/api/v1/products/").json()["products"][0]["name"] == "Red beans"
+    assert "average_unit_cost" in owner.get("/api/v1/products/").json()["products"][0]
+    assert "average_unit_cost" not in staff.get("/api/v1/products/").json()["products"][0]
+    assert "average_unit_cost" not in staff.get("/api/v1/dashboard/").json()["products"][0]
+    assert staff.get("/api/v1/stock-receipts/").status_code == 403
     assert mutate(staff, "catalog/update/", {"product_id": pk, "name": "Unauthorised"}).status_code == 403
     assert mutate(staff, "catalog/update/", {"product_id": pk, "active": False}).status_code == 403
     assert mutate(staff, "products/", {"sku": "X", "name": "Wrong", "unit": "pieces", "price": "1"}).status_code == 403
     assert staff.get("/api/v1/journals/").status_code == 403
+    assert mutate(owner, "stock-receipts/", {"product_id": pk, "kind": "purchase", "quantity": "10", "purchase_unit_price": "75"}).status_code == 201
+    sale = mutate(staff, "sales/", {"items": [{"product_id": pk, "quantity": "10", "price_version": 1}], "payments": [{"method": "cash", "amount": "1000"}]})
+    assert sale.status_code == 201, sale.content
+    assert "original_gross_profit" not in sale.json()
+    assert "original_gross_profit" not in staff.get("/api/v1/sales/").json()["sales"][0]
+    assert owner.get("/api/v1/sales/").json()["sales"][0]["original_gross_profit"] == "250.00"
     assert "gross_profit" not in staff.get("/api/v1/dashboard/").json()
     assert mutate(owner, "catalog/update/", {"product_id": pk, "active": False}).status_code == 201
     assert Product.objects.filter(pk=pk, active=False).exists()

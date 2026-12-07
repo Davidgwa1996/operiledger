@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { motion, useReducedMotion } from "motion/react";
 import { ArrowRight, CheckCircle2, Plus, Printer, Trash2 } from "lucide-react";
 import { CreditCustomer } from "./Credit";
 import { api, ApiError, amountFromCents, centsPreview, decimalText, errorMessage, money, type Product, type Sale, type Session } from "./api";
@@ -25,6 +26,7 @@ export function Receipt({sale, business,hasLogo=false}: {sale: Sale; business: s
 }
 
 export function SaleForm({session, products, pending, onPending, onRefresh, online, replaceSaleId}: Props) {
+  const reducedMotion=useReducedMotion();
   const [items, setItems] = useState<{product_id:string;quantity:string;discount?:string}[]>([{product_id: products.length === 1 ? products[0].id : "", quantity: ""}]);
   const [payments, setPayments] = useState<PaymentInput[]>([{method: "cash", amount: "", reference: ""}]);
   const [creditMode,setCreditMode]=useState("paid"),[customer,setCustomer]=useState("");
@@ -92,12 +94,12 @@ export function SaleForm({session, products, pending, onPending, onRefresh, onli
     onPending(intent); void perform(intent, false);
   }
   if (replacement) return <p className="notice" role="status">Confirmed replacement sale <code>{replacement}</code></p>;
-  if (receipt) return <section className="panel narrow"><Receipt sale={receipt} business={name} hasLogo={session.business.has_logo}/><button className="no-print" onClick={reset}>Record another sale<ArrowRight size={16}/></button></section>;
+  if (receipt) return <section className="panel narrow"><Receipt sale={receipt} business={name} hasLogo={session.business.has_logo}/>{session.permissions.includes("reports") && receipt.original_gross_profit != null && !receipt.voided && <div className="ol-private-cost no-print"><small>Original gross profit · private</small><strong>{money(receipt.original_gross_profit,currency)}</strong><small>Before operating expenses and later corrections.</small></div>}<button className="no-print" onClick={reset}>Record another sale<ArrowRight size={16}/></button></section>;
   if (pending) return <section className="panel narrow" aria-live="polite"><h2>{busy ? "Checking submission…" : "Pending submission"}</h2><p>The sale requires confirmation from the server.</p><p>Submission <code>{pending.key}</code></p>{message && <p className="notice">{message}</p>}
     <button disabled={busy || !online} onClick={() => void perform(pending, true)}>{replaceSaleId ? "Retry same correction" : pending.payload ? "Check status and retry" : "Check status"}</button>
     {unknown && !pending.payload && <button className="secondary" onClick={() => {onPending(undefined);reset();}}>I checked my sales. Start a new sale</button>}</section>;
   if (!products.length) return <section className="panel empty"><h2>No active products</h2><p>An authorised inventory user can add a product before sales begin.</p></section>;
-  return <form className="panel sale-form narrow" onSubmit={submit}>
+  return <motion.form className="panel sale-form narrow ol-r6-sale" onSubmit={submit} initial={reducedMotion ? false : {opacity:0,y:6}} animate={{opacity:1,y:0}} transition={{duration:reducedMotion ? 0 : .18}}>
     <div className="ol-sale-guide" aria-label="How to record a sale"><span><b>1.</b> Choose item</span><span><b>2.</b> Enter quantity</span><span><b>3.</b> Choose payment</span><span><b>4.</b> Confirm</span></div><h2>Sale items</h2>{rows.map((row, i) => <div className="sale-row" key={i}>
       <label>{i === 0 ? "Product" : "Product " + (i+1)}<select required value={row.product_id} onChange={e => setItems(items.map((it,j) => j===i ? {...it,product_id:e.target.value}:it))}>
         <option value="">Choose a product</option>{products.map(p=><option key={p.id} value={p.id}>{p.name} · {p.sku}</option>)}</select></label>
@@ -121,5 +123,5 @@ export function SaleForm({session, products, pending, onPending, onRefresh, onli
       <label className="checkbox"><input required type="checkbox"/>The original listed items were never delivered.</label></>}
     {message && <p className="notice" role="alert">{message}</p>}
     <button disabled={!online || busy || !preview || preview==="0.00"}>{replaceSaleId ? "Confirm replacement sale" : "Confirm sale"}<ArrowRight size={16}/></button>
-  </form>;
+  </motion.form>;
 }

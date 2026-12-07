@@ -1,3 +1,5 @@
+from decimal import localcontext
+
 from apps.ledger.models import PostingAudit, PriceChange, Product
 from apps.ledger.posting import PostingError, fields, identifier, label, value
 
@@ -14,7 +16,7 @@ def product_for_update(context, product_id):
 
 
 def create_product(context, payload):
-    fields(payload, ["sku", "name", "unit", "price"], ["quantity_precision", "tracks_stock", "barcode", "reorder_threshold"])
+    fields(payload, ["sku", "name", "unit", "price"], ["quantity_precision", "tracks_stock", "barcode", "reorder_threshold", "initial_stock"])
     sku = label(payload["sku"], "SKU", 64).upper()
     precision = payload.get("quantity_precision", 3)
     tracked = payload.get("tracks_stock", True)
@@ -36,6 +38,12 @@ def create_product(context, payload):
         quantity_precision=precision, tracks_stock=tracked,
     )
     PriceChange.objects.create(**context, product=product, version=1, price=product.price)
+    if "initial_stock" in payload:
+        from apps.inventory.services import receive
+
+        stock = payload["initial_stock"]
+        fields(stock, ["quantity", "purchase_unit_price", "kind"], ["charges", "kilograms_per_bag", "purchase_discount", "reference", "purchase_date"])
+        receive(context, {**stock, "product_id": str(product.id)})
     return product.id
 
 
@@ -84,8 +92,8 @@ def change_price(context, payload):
     return change.id
 
 
-def product_data(product):
-    return {
+def product_data(product, include_cost=False):
+    result = {
         "id": str(product.id), "sku": product.sku, "name": product.name, "unit": product.unit,
         "tracks_stock": product.tracks_stock, "quantity_precision": product.quantity_precision,
         "price": format(product.price, "f"), "price_version": product.price_version,
@@ -96,3 +104,9 @@ def product_data(product):
         "reorder_threshold": str(product.reorder_threshold) if product.reorder_threshold is not None else None,
         "low_stock": product.reorder_threshold is not None and product.available <= product.reorder_threshold,
     }
+    if include_cost:
+        with localcontext() as ctx:
+            ctx.prec = 64
+            result["average_unit_cost"] = (format(product.carrying_value / product.available, ".4f")
+                                           if product.tracks_stock and product.available else None)
+    return result

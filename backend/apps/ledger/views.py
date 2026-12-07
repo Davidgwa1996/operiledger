@@ -70,9 +70,9 @@ def products(request):
         if search := request.GET.get("q"):
             qs = qs.filter(name__icontains=search[:120]) | qs.filter(sku__icontains=search[:64]) | qs.filter(barcode=search[:64])
         rows, next_offset = page(request, qs)
-        return JsonResponse({"products": [product_data(p) for p in rows], "next_offset": next_offset})
+        return JsonResponse({"products": [product_data(p, include_cost=can(member, "inventory")) for p in rows], "next_offset": next_offset})
     pk, new = mutation(request, member, "product", create_product)
-    return JsonResponse(product_data(Product.objects.get(pk=pk, business=member.business)), status=201 if new else 200)
+    return JsonResponse(product_data(Product.objects.get(pk=pk, business=member.business), include_cost=True), status=201 if new else 200)
 
 
 @api(["POST"])
@@ -113,9 +113,9 @@ def sales(request):
             "items", "payments__tender_change",
         ).order_by("-created_at", "id")
         rows, next_offset = page(request, qs)
-        return JsonResponse({"sales": [sale_data(s) for s in rows], "next_offset": next_offset})
+        return JsonResponse({"sales": [sale_data(s, include_profit=can(member, "reports")) for s in rows], "next_offset": next_offset})
     pk, new = mutation(request, member, "sale", sell)
-    return JsonResponse(sale_data(Sale.objects.get(pk=pk, business=member.business, actor=member)), status=201 if new else 200)
+    return JsonResponse(sale_data(Sale.objects.get(pk=pk, business=member.business, actor=member), include_profit=can(member, "reports")), status=201 if new else 200)
 
 
 def visible_sales(member):
@@ -132,7 +132,7 @@ def sale_status(request, key):
     sale = visible_sales(member).filter(pk=record.result_id).first() if record else None
     if sale is None:
         raise PostingError("No confirmed sale in your authorised scope.", 404)
-    return JsonResponse(sale_data(sale))
+    return JsonResponse(sale_data(sale, include_profit=can(member, "reports")))
 
 
 @api(["GET"])
@@ -187,7 +187,7 @@ def dashboard(request):
         "business_date": today, "currency": member.business.currency, "sales_count": sales_count,
         "unread_count": Notice.objects.filter(business=member.business, recipient=member, read_at__isnull=True).count(),
         "revenue": format(revenue, "f"), "recent_sales": recent,
-        "products": [product_data(p) for p in products[:100]],
+        "products": [product_data(p, include_cost=can(member, "inventory")) for p in products[:100]],
         "additions_today": [
             {"product_id": row["product_id"], "name": row["product__name"], "unit": row["product__unit"],
              "quantity": format(row["quantity_received"], "f")} for row in additions

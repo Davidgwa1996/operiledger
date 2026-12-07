@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { Inventory } from "../src/Operations";
@@ -47,4 +47,42 @@ it("filters out of stock products without offering employee management controls"
   expect(screen.getByText("Beans")).toBeInTheDocument();
   await user.click(screen.getByRole("button",{name:/Low stock/}));
   expect(screen.getByText("No matching products.")).toBeInTheDocument();
+});
+it("shows the private cost only to authorised inventory managers",()=>{
+  mount({...session,role:"employee",permissions:["sales"]},{...product,average_unit_cost:"75.0000"});
+  expect(screen.queryByText(/Average stock cost/)).not.toBeInTheDocument();
+  cleanup();
+  mount(session,{...product,average_unit_cost:"75.0000"});
+  expect(screen.getByText(/Average stock cost/)).toBeInTheDocument();
+});
+it("posts product and initial quantity and unit cost in one request",async()=>{
+  const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({id:"new"}),{status:201,headers:{"Content-Type":"application/json"}}));
+  vi.stubGlobal("fetch",fetcher);
+  const refresh=mount(session),user=userEvent.setup();
+  await user.click(screen.getByRole("button",{name:"Add product"}));
+  await user.selectOptions(screen.getByLabelText("Common product"),"Diesel");
+  await user.type(screen.getByLabelText("Selling price"),"180");
+  expect(screen.getByLabelText("Initial quantity (litres)")).toBeVisible();
+  await user.type(screen.getByLabelText("Initial quantity (litres)"),"100000");
+  await user.type(screen.getByLabelText("Buying price per litres (KES)"),"150");
+  await user.click(screen.getByRole("button",{name:"Save product and stock"}));
+  await waitFor(()=>expect(refresh).toHaveBeenCalled());
+  const call=fetcher.mock.calls.find(c=>String(c[0]).endsWith("products/"));
+  expect(JSON.parse(String(call?.[1]?.body)).initial_stock).toEqual({kind:"purchase",quantity:"100000",purchase_unit_price:"150",charges:[]});
+});
+
+it("converts bags into kilogram stock on the same form",async()=>{
+  const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({id:"new"}),{status:201,headers:{"Content-Type":"application/json"}}));
+  vi.stubGlobal("fetch",fetcher);
+  const refresh=mount(session),user=userEvent.setup();
+  await user.click(screen.getByRole("button",{name:"Add product"}));
+  await user.selectOptions(screen.getByLabelText("Common product"),"Maize");
+  fireEvent.change(screen.getByLabelText("Number of bags"),{target:{value:"100"}});
+  fireEvent.change(screen.getByLabelText("Kilograms per bag"),{target:{value:"50"}});
+  fireEvent.change(screen.getByLabelText("Buying price per kilograms (KES)"),{target:{value:"40"}});
+  fireEvent.change(screen.getByLabelText("Selling price"),{target:{value:"50"}});
+  await user.click(screen.getByRole("button",{name:"Save product and stock"}));
+  await waitFor(()=>expect(refresh).toHaveBeenCalled());
+  const call=fetcher.mock.calls.find(c=>String(c[0]).endsWith("products/"));
+  expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({unit:"kilograms",price:"50",initial_stock:{quantity:"100",kilograms_per_bag:"50",purchase_unit_price:"40"}});
 });

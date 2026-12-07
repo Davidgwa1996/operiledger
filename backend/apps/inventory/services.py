@@ -1,6 +1,6 @@
 from decimal import localcontext
 
-from apps.catalog.services import product_for_update
+from apps.catalog.services import change_price, product_for_update
 from apps.catalog.units import base_quantity
 from apps.expenses.models import LandedCharge
 from apps.expenses.services import as_date
@@ -27,9 +27,16 @@ def purchase_values(payload):
 
 
 def receive(context, payload, batch=None):
-    fields(payload, ["product_id", "quantity", "purchase_cost", "kind"],
-           ["landed_cost", "charges", "reference", "note", "supplier_invoice", "unit_id", "purchase_date", "purchase_discount", "kilograms_per_bag"])
+    fields(payload, ["product_id", "quantity", "kind"],
+           ["purchase_cost", "purchase_unit_price", "landed_cost", "charges", "reference", "note", "supplier_invoice", "unit_id", "purchase_date", "purchase_discount", "kilograms_per_bag", "new_selling_price", "price_version"])
+    if ("purchase_cost" in payload) == ("purchase_unit_price" in payload):
+        raise PostingError("Enter either a total purchase cost or a buying price per base unit.")
     product = product_for_update(context, payload["product_id"])
+    if ("new_selling_price" in payload) != ("price_version" in payload):
+        raise PostingError("Confirm both the selling price and its current version.")
+    if "new_selling_price" in payload:
+        change_price(context, {"product_id": str(product.id), "price": payload["new_selling_price"],
+                               "price_version": payload["price_version"]})
     kind = payload["kind"]
     if kind not in ("opening", "purchase") or not product.tracks_stock:
         raise PostingError("Stock receipts require a tracked item and a valid receipt type.")
@@ -53,6 +60,11 @@ def receive(context, payload, batch=None):
     purchase_date = as_date(payload["purchase_date"]) if "purchase_date" in payload else context["business_date"]
     if purchase_date > context["business_date"]:
         raise PostingError("Purchase date must be on or before receipt.")
+    if "purchase_unit_price" in payload:
+        price = value(payload["purchase_unit_price"], "buying price per base unit", 4, 14)
+        with localcontext() as ctx:
+            ctx.prec = 64
+            payload = {**payload, "purchase_cost": format(cash_round(qty * price), "f")}
     purchase, discount = purchase_values(payload)
     charges = []
     if "charges" in payload:

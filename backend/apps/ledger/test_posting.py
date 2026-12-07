@@ -65,6 +65,8 @@ def test_o_p_weighted_average_and_immutable_historical_price(shop):
     delivery(shop, "100", "17000")
     sale = Sale.objects.get(id=run(member, sell, order(product, "50", "9000")))
     assert sale.cogs == 8000 and sale.total - sale.cogs == 1000
+    assert "original_gross_profit" not in sale_data(sale)
+    assert sale_data(sale, include_profit=True)["original_gross_profit"] == "1000.00"
     run(member, change_price, {"product_id": product, "price_version": 1, "price": "200"})
     with pytest.raises(PostingError, match="Price changed"):
         run(member, sell, order(product, "1", "180"))

@@ -108,12 +108,13 @@ def sell(context, payload):
     return sale.id
 
 
-def sale_data(sale):
+def sale_data(sale, include_profit=False):
     obligation = getattr(sale, "credit", None)
     return {
         "id": str(sale.id), "total": format(sale.total, "f"), "currency": sale.currency,
         "business_date": sale.business_date.isoformat(), "created_at": sale.created_at.isoformat(),
         "voided": hasattr(sale, "void_record"),
+        **({"original_gross_profit": format(sale.total - sale.cogs, "f")} if include_profit else {}),
         "credit_at_sale": format(obligation.principal, "f") if obligation else "0.00",
         "credit_due_date": obligation.due_date.isoformat() if obligation else None,
         "items": [{

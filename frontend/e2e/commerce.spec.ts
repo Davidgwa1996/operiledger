@@ -81,13 +81,18 @@ test("landed fuel costs, operating profit, claim review and independent collecti
   await nav.getByRole("link", {name: "Inventory"}).click();
   await page.getByRole("button", {name: "Add product"}).click();
   await page.getByLabel("Product name").fill("Forecourt diesel");
+  await page.getByText("Advanced product settings",{exact:true}).click();
   await page.getByLabel("SKU").fill("FUEL-ACCEPT");
   await page.getByLabel("Unit", {exact: true}).fill("litres");
   await page.getByLabel("Selling price").fill("180");
+  await page.getByLabel("Create without stock (advanced)").check();
   const createdProduct = await confirmAction(page, page.getByRole("button", {name: "Create product"}), "products/");
   await selectCreatedStockProduct(page, createdProduct, "Forecourt diesel", "FUEL-ACCEPT");
   await page.getByLabel("Quantity", {exact: true}).fill("10000");
-  await page.getByLabel("Total purchase cost").fill("1500000");
+  await page.getByLabel("How was the buying cost quoted?").selectOption("total");
+  // The cost-mode select contains the same words as the input label. Target the textbox.
+  await page.getByRole("textbox", {name:"Total purchase cost", exact:true}).fill("1500000");
+  await page.getByText("Additional purchase details (optional)",{exact:true}).click();
   await page.getByLabel("Inbound transport").fill("40000");
   await page.getByLabel("Loading and handling").fill("10000");
   await page.getByLabel("Reference", {exact: true}).fill("C-D-DELIVERY");
@@ -208,16 +213,16 @@ test("owner receives stock; employee recovers a committed sale after a lost resp
   await ownerNav.getByRole("link", {name: "Inventory"}).click();
   await page.getByRole("button", {name: "Add product"}).click();
   await page.getByLabel("Product name").fill("Synthetic diesel");
+  await page.getByText("Advanced product settings",{exact:true}).click();
   await page.getByLabel("SKU").fill("E2E-DIESEL");
   await page.getByLabel("Unit", {exact: true}).fill("litres");
   await page.getByLabel("Selling price").fill("180.00");
-  const createdProduct = await confirmAction(page, page.getByRole("button", {name: "Create product"}), "products/");
-  await selectCreatedStockProduct(page, createdProduct, "Synthetic diesel", "E2E-DIESEL");
-  await page.locator('select[name="kind"]').selectOption("opening");
-  await page.getByLabel("Quantity", {exact: true}).fill("10000");
-  await page.getByLabel("Total purchase cost").fill("1500000.00");
-  await page.getByRole("button", {name: "Record receipt"}).click();
-  await expect(page.getByText(/Confirmed stock receipt/)).toBeVisible();
+  await page.getByLabel("Stock type").selectOption("opening");
+  await page.getByLabel("Initial quantity (litres)").fill("10000");
+  await page.getByLabel("Buying price per litres (KES)").fill("150");
+  const createdProduct = await confirmAction(page, page.getByRole("button", {name: "Save product and stock"}), "products/");
+  expect(await createdProduct.json()).toMatchObject({name:"Synthetic diesel",sku:"E2E-DIESEL",unit:"litres"});
+  await expect(page.getByText(/Confirmed product/)).toBeVisible();
 
   const mobile = await browser.newContext({
     baseURL, viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true,
@@ -250,6 +255,8 @@ test("owner receives stock; employee recovers a committed sale after a lost resp
   expect(report).toMatchObject({sales_count: 1, revenue: "18000.00"});
   expect(report).not.toHaveProperty("cogs");
   expect(report).not.toHaveProperty("gross_profit");
+  const employeeSales = await (await staff.request.get("/api/v1/sales/")).json();
+  expect(employeeSales.sales[0]).not.toHaveProperty("original_gross_profit");
   expect((await staff.request.get("/api/v1/journals/")).status()).toBe(403);
   await mobile.close();
 
@@ -275,6 +282,7 @@ test("owner receives stock; employee recovers a committed sale after a lost resp
   for (const [name, sku, price] of [["Pump inspection","INSPECT","60"],["Meter calibration","CAL","40"]]) {
     await page.getByRole("button", {name:"Add product"}).click();
     await page.getByLabel("Product name").fill(name);
+    await page.getByText("Advanced product settings",{exact:true}).click();
     await page.getByLabel("SKU").fill(sku);
     await page.getByLabel("Unit", {exact:true}).fill("jobs");
     await page.getByLabel("Selling price").fill(price);

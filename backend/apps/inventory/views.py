@@ -38,7 +38,7 @@ def catalog_update(request):
     member = require(request, "inventory")
     pk, new = mutation(request, member, "catalog_update", update_product)
     record = PostingAudit.objects.get(business=member.business, pk=pk)
-    return JsonResponse(product_data(Product.objects.get(pk=record.target, business=member.business)), status=201 if new else 200)
+    return JsonResponse(product_data(Product.objects.get(pk=record.target, business=member.business), include_cost=True), status=201 if new else 200)
 
 
 @api(["GET", "POST"])

@@ -88,6 +88,13 @@
               "null"
             ],
             "pattern": "^[-0-9.]+$"
+          },
+          "average_unit_cost": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Weighted average carrying cost per base unit, only for authorised inventory managers."
           }
         },
         "required": [
@@ -209,6 +216,52 @@
           "reorder_threshold": {
             "type": "string",
             "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "initial_stock": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "quantity",
+              "purchase_unit_price"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "opening",
+                  "purchase"
+                ]
+              },
+              "quantity": {
+                "type": "string",
+                "pattern": "^[0-9]+(\\.[0-9]+)?$"
+              },
+              "purchase_unit_price": {
+                "type": "string",
+                "pattern": "^[0-9]+(\\.[0-9]+)?$"
+              },
+              "charges": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Charge"
+                }
+              },
+              "kilograms_per_bag": {
+                "type": "string",
+                "pattern": "^[0-9]+(\\.[0-9]+)?$"
+              },
+              "purchase_discount": {
+                "type": "string",
+                "pattern": "^[0-9]+(\\.[0-9]+)?$"
+              },
+              "reference": {
+                "type": "string"
+              },
+              "purchase_date": {
+                "type": "string",
+                "format": "date"
+              }
+            }
           }
         },
         "required": [
@@ -275,13 +328,31 @@
             "type": "string",
             "pattern": "^[0-9]+(\\.[0-9]{1,6})?$",
             "description": "Optional actual kilograms per bag. Quantity is a whole bag count; product base unit must be kilograms and unit_id must be omitted."
-          }
+          },
+          "purchase_unit_price": {
+            "type": "string",
+            "pattern": "^[0-9]+(\\.[0-9]+)?$",
+            "description": "Buying price per base unit; server multiplies converted quantity and rounds to cents."
+          },
+          "new_selling_price": {"type": "string", "description": "Optional new selling price, atomic with receipt; requires price_version."},
+          "price_version": {"type": "integer", "minimum": 1}
         },
         "required": [
           "product_id",
           "kind",
-          "quantity",
-          "purchase_cost"
+          "quantity"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "purchase_cost"
+            ]
+          },
+          {
+            "required": [
+              "purchase_unit_price"
+            ]
+          }
         ]
       },
       "Error": {
@@ -1656,6 +1727,11 @@
             "items": {
               "$ref": "#/components/schemas/SalePayment"
             }
+          },
+          "original_gross_profit": {
+            "type": "string",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+            "description": "Original gross profit before later corrections; returned only to authorised report viewers."
           },
           "voided": {
             "type": "boolean"

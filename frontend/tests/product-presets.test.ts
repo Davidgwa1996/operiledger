@@ -1,3 +1,4 @@
+import { amountFromCents } from "../src/api";
 import { expect, it } from "vitest";
 import { currencies, currencyLabel, multiplyQuantity, presets, standardGroup } from "../src/ProductPresets";
 it("offers sensible fuel and agriculture units without assuming bag size",()=>{
@@ -14,4 +15,9 @@ it("converts measured bags to kilograms exactly",()=>{
 });
 it("provides explicit currency codes and names",()=>{
   expect(currencies).toContain("KES");expect(currencies).toContain("TZS");expect(currencyLabel("GBP")).toMatch(/^GBP/);
+});
+
+it("formats negative profit previews correctly",()=>{
+  expect(amountFromCents(-125n)).toBe("-1.25");
+  expect(amountFromCents(-5n)).toBe("-0.05");
 });

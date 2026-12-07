@@ -13,7 +13,7 @@ urlpatterns = [
     path("api/v1/reconciliation/", include("apps.reconciliation.urls")),
     path("api/v1/", include("apps.reports.views")),
     path("api/v1/", include("apps.business.views")),
-    re_path(r"^(?:|welcome|login|register|join|recover-account|sale|inventory|sales|journal|team|expenses|reconciliation|investigations|reports|settings)/?$", views.index),
+    re_path(r"^(?:|welcome|login|register|join|recover-account|sale|inventory|sales|journal|team|expenses|reconciliation|investigations|reports|settings|account|help)/?$", views.index),
 ]
 handler403 = views.denied
 handler404 = views.missing

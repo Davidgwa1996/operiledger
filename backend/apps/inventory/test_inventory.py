@@ -97,3 +97,51 @@ def test_bag_weight_is_validated_and_converted_server_side():
         run(owner, receive, {**data, "quantity": "1.5"})
     row.refresh_from_db()
     assert row.available == 1000
+
+
+def test_combined_product_and_purchase_is_atomic_and_replay_safe():
+    from uuid import uuid4
+
+    from apps.catalog.services import product_data
+    from apps.ledger.models import StockReceipt
+
+    owner = company()
+    data = {"sku": "FUEL100", "name": "Diesel", "unit": "litres", "price": "180",
+            "initial_stock": {"kind": "purchase", "quantity": "100000", "purchase_unit_price": "150",
+                              "charges": [{"description": "Transport", "amount": "50000"}]}}
+    key = uuid4()
+    pk = run(owner, create_product, data, key)
+    assert run(owner, create_product, data, key) == pk
+    row = Product.objects.get(pk=pk)
+    assert row.available == Decimal(100000)
+    assert row.carrying_value == Decimal(15050000)
+    assert StockReceipt.objects.filter(product=row).count() == 1
+    assert product_data(row, include_cost=True)["average_unit_cost"] == "150.5000"
+    assert "average_unit_cost" not in product_data(row)
+    with pytest.raises(PostingError):
+        run(owner, create_product, {**data, "sku": "BAD", "initial_stock": {**data["initial_stock"], "quantity": "0"}})
+    assert not Product.objects.filter(business=owner.business, sku="BAD").exists()
+    with pytest.raises(PostingError):
+        run(owner, receive, {"product_id": str(pk), "kind": "purchase", "quantity": "1",
+                             "purchase_cost": "150", "purchase_unit_price": "150"})
+    run(owner, receive, {"product_id": str(pk), "kind": "purchase", "quantity": "10", "purchase_unit_price": "151"})
+    row.refresh_from_db()
+    assert row.available == 100010 and row.carrying_value == Decimal(15051510)
+
+
+def test_receipt_and_price_change_are_atomic():
+    owner = company()
+    pk = run(owner, create_product, {"sku": "R6-F", "name": "Petrol", "unit": "litres", "price": "180"})
+    data = {"product_id": str(pk), "kind": "purchase", "quantity": "100", "purchase_unit_price": "150",
+            "new_selling_price": "190", "price_version": 1}
+    run(owner, receive, data)
+    row = Product.objects.get(pk=pk)
+    assert (row.available, row.price, row.price_version) == (100, 190, 2)
+    with pytest.raises(PostingError):
+        run(owner, receive, {**data, "price_version": 2, "quantity": "0"})
+    row.refresh_from_db()
+    assert (row.available, row.price, row.price_version) == (100, 190, 2)
+    with pytest.raises(PostingError):
+        run(owner, receive, data)
+    row.refresh_from_db()
+    assert row.available == 100
