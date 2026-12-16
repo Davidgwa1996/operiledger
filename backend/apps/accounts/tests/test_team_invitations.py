@@ -234,3 +234,60 @@ def test_invitation_origin_policy(settings, secure, configured, expected):
             invitations.origin(request)
     else:
         assert invitations.origin(request) == expected
+
+
+def test_preview_and_direct_join_keep_invited_role(setup_team):
+    owner, _ = setup_team
+    email = "direct-join@example.test"
+    record, token = issue(owner, email)
+    client = browser()
+    preview = post(client, "invitation/preview", {"token": token})
+    assert preview.status_code == 200
+    info = preview.json()
+    assert info["email"] == email and info["role"] == "employee"
+    assert info["business"] == owner.get("/api/v1/auth/session").json()["business"]["name"]
+    assert Invitation.objects.get(pk=record["id"]).used_at is None
+    assert start(client, token, email).status_code == 200
+    result = accept(client, token, email, secret_password(), name="New staff", open_workspace=True)
+    assert result.status_code == 201
+    assert result.json()["session"]["role"] == "employee"
+    assert client.get("/api/v1/auth/session").json()["authenticated"] is True
+    assert client.get("/api/v1/journals/").status_code == 403
+    assert post(browser(), "invitation/preview", {"token": token}).status_code == 400
+
+
+def test_direct_join_respects_mfa_policy(setup_team, settings):
+    owner, _ = setup_team
+    email = "direct-manager@example.test"
+    _, token = issue(owner, email, "manager", ["inventory"])
+    client = browser()
+    assert start(client, token, email).status_code == 200
+    settings.LOCAL_PASSWORD_ONLY = False
+    settings.PASSWORD_ONLY_AUTH = False
+    result = accept(client, token, email, secret_password(), name="New manager", open_workspace=True)
+    assert result.status_code == 201
+    assert "session" not in result.json()
+    assert client.get("/api/v1/auth/session").json() == {"authenticated": False}
+
+
+def test_email_delivery_category_is_safe(setup_team):
+    owner, _ = setup_team
+    with patch.object(signup, "send_message", side_effect=signup.EmailDeliveryError("authentication_or_ip")):
+        record, _ = issue(owner, "delivery-error@example.test", delivery="email")
+    assert record["email_sent"] is False
+    assert record["email_delivery"] == "authentication_or_ip"
+
+
+def test_direct_join_manager_with_password_only_uses_assigned_grants(setup_team):
+    owner, _ = setup_team
+    email = "direct-admin@example.test"
+    _, token = issue(owner, email, "manager", ["inventory"])
+    client = browser()
+    assert start(client, token, email).status_code == 200
+    result = accept(client, token, email, secret_password(), name="New manager", open_workspace=True)
+    assert result.status_code == 201
+    session = result.json()["session"]
+    assert session["role"] == "manager"
+    assert "inventory" in session["permissions"]
+    assert "reports" not in session["permissions"]
+    assert client.get("/api/v1/auth/session").json()["authenticated"] is True

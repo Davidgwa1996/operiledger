@@ -1,9 +1,11 @@
 """Self-service owner registration, independent of employee invitations."""
 import hmac
 import json
+import logging
 import secrets
 from datetime import UTC, datetime, timedelta
 from time import time
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import pyotp
@@ -27,7 +29,14 @@ from .models import AuthThrottle, Membership, User
 from .throttle import allow_attempt
 from .views import limited
 
+logger = logging.getLogger(__name__)
+
 TOKEN_AGE = 1200
+
+
+class EmailDeliveryError(OSError):
+    """Safe category only: no provider response body or credentials."""
+
 # The present ledger has two-decimal monetary precision; currencies with different
 # conventions must be assessed before enabling them in this registration flow.
 
@@ -79,9 +88,21 @@ def send_message(email, subject, text, html=None):
     if html:
         body["htmlContent" if settings.OWNER_SIGNUP_PROVIDER == "brevo" else "html"] = html
     request = Request(url, data=json.dumps(body).encode(), method="POST", headers=headers)
-    with urlopen(request, timeout=8) as response:
-        if not 200 <= response.status < 300:
-            raise OSError("Email delivery unavailable")
+    try:
+        with urlopen(request, timeout=15) as response:
+            if not 200 <= response.status < 300:
+                raise EmailDeliveryError("provider_rejected")
+    except HTTPError as exc:
+        category = {400: "invalid_request", 401: "authentication_or_ip", 403: "permission_or_ip",
+                    402: "provider_quota", 429: "provider_quota"}.get(exc.code, "provider_rejected")
+        logger.warning("Email provider rejected request: category=%s http=%s", category, exc.code)
+        exc.close()
+        raise EmailDeliveryError(category) from None
+    except EmailDeliveryError:
+        raise
+    except OSError:
+        logger.warning("Email provider connection failed")
+        raise EmailDeliveryError("connection_failed") from None
 
 
 def reserve_delivery():

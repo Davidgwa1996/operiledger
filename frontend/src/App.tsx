@@ -6,6 +6,7 @@ import { Activity, ArrowDownUp, ArrowLeft, ArrowRight, Home, Bell, BookOpen, Box
 import { api, businessDay, decimalText, errorMessage, localTime, money, scope, type AuthState, type Dashboard, type Product, type Session } from "./api";
 import { Auth, Brand } from "./Auth";
 import { Welcome } from "./Welcome";
+import { DemoEntry } from "./DemoEntry";
 import { Inventory, Records, Team } from "./Operations";
 import { SaleForm, type Pending } from "./SaleForm";
 import "./styles.css";
@@ -55,6 +56,8 @@ function Overview({session,data}:{session:Session;data:Dashboard}) {
     {path:"/inventory",title:session.permissions.includes("inventory") ? "Manage stock" : "Check stock",text:session.permissions.includes("inventory") ? "Add, edit or remove products" : "See what is available",icon:Boxes,grant:null},
     {path:"/expenses",title:"Record a cost",text:"Add or submit an expense",icon:CircleDollarSign,grant:"claims"},
     {path:"/reconciliation",title:"Check money",text:"Compare payments and cash",icon:ArrowDownUp,grant:"shifts"},
+    {path:"/reconciliation?tab=debtors",title:"Debtors",text:"Customer balances and repayments",icon:CircleDollarSign,grant:"credit"},
+    {path:"/reconciliation?tab=creditors",title:"Creditors",text:"Supplier balances and payments",icon:BookOpen,grant:"reconcile"},
     {path:"/reports",title:"See business results",text:"Sales, expenses and profit",icon:Activity,grant:"reports"},
     {path:"/investigations",title:"Read messages",text:"Questions and updates",icon:Bell,grant:"messages"},
   ].filter(item=>!item.grant || session.permissions.includes(item.grant));
@@ -93,7 +96,7 @@ async function getProducts(signal: AbortSignal) {
   return products;
 }
 
-function Workspace({session,onLogout,day,onReplaced,onClosed}:{session:Session;onLogout:()=>Promise<void>;day:string;onReplaced:(codes:string[])=>void;onClosed:()=>void}) {
+function Workspace({session,onLogout,day,onReplaced,onClosed,invitationCodes,onDismissInvitationCodes}:{session:Session;invitationCodes:string[];onDismissInvitationCodes:()=>void;onLogout:()=>Promise<void>;day:string;onReplaced:(codes:string[])=>void;onClosed:()=>void}) {
   const location=useLocation();
   const navigate=useNavigate();
   const visited=useRef<string[]>([]);
@@ -148,9 +151,10 @@ function Workspace({session,onLogout,day,onReplaced,onClosed}:{session:Session;o
     <main className="content" id="content">{location.pathname!=="/" && <div className="ol-page-nav no-print"><button type="button" className="secondary" onClick={back}><ArrowLeft size={18}/>Back</button><Link to="/" className="ol-home-link"><Home size={16}/> Home</Link><span aria-hidden="true">/</span><span>{page?.label ?? "Workspace"}</span></div>}<div className="page-heading"><div><p className="date">{date ? new Intl.DateTimeFormat(undefined,{weekday:"long",day:"numeric",month:"long",year:"numeric",timeZone:"UTC"}).format(new Date(date+"T12:00:00Z")) : session.business.name}</p>
       <h1>{page?.label ?? "Workspace"}</h1>{location.pathname==="/" && <p>{session.role==="employee" ? (session.user.name || session.user.email)+" · "+session.business.name : "Sales, stock and money at a glance."}</p>}</div>
       {location.pathname==="/" && <div className="actions">{permitted("/sale") && <Button asChild><Link to="/sale"><Plus size={17}/>Record sale</Link></Button>}{permitted("/expenses") && <Button asChild className="expense-link"><Link to="/expenses">Submit expense</Link></Button>}</div>}</div>
-      {session.local_password_only && <p className="ol-test-mode" role="status">Email and password sign-in · Keep your password private.</p>}
+      {session.demo_session ? <p className="ol-demo-banner" role="status">TEST WORKSPACE · Fictional data only · {session.role}</p> : session.local_password_only && <p className="ol-test-mode" role="status">Email and password sign-in · Keep your password private.</p>}
       {message && <p className="notice" role="alert">{message}</p>}
       {security && <Authenticator onReplaced={onReplaced}/>}
+      {invitationCodes.length>0 && <section className="panel no-print"><h2>Welcome to {session.business.name}</h2><p>Your account is ready. Save these one-time recovery codes privately. They will not be shown again after dismissal or refresh.</p><details><summary>Show recovery codes</summary><ul className="recovery-codes">{invitationCodes.map(code=><li key={code}><code>{code}</code></li>)}</ul></details><button className="secondary" onClick={onDismissInvitationCodes}>Dismiss recovery codes</button></section>}
       {pending && location.pathname!=="/sale" && <Link className="notice" to="/sale">A sale is awaiting confirmation. Check submission status.</Link>}
       {noProductsYet ? <p className="panel" role="status">{products.isError ? errorMessage(products.error) : "Loading products…"}</p> :
       <Routes><Route path="/" element={dashboard.isError ? <div role="alert" className="panel">{errorMessage(dashboard.error)} <button className="secondary" onClick={()=>void dashboard.refetch()}>Retry</button></div> : dashboard.data ? <Overview session={session} data={dashboard.data}/> : <div className="panel skeleton" role="status">Loading workspace…</div>}/>
@@ -164,7 +168,7 @@ function Workspace({session,onLogout,day,onReplaced,onClosed}:{session:Session;o
         {permitted("/journal") && <Route path="/journal" element={<Records key={"journal"+day} session={session} kind="journals" day={day}/>}/>}
         {permitted("/team") && <Route path="/team" element={<Team session={session}/>}/>}
         {permitted("/settings") && <Route path="/settings" element={<Suspense fallback={<p>Loading business settings…</p>}><BusinessSettings session={session}/></Suspense>}/>}
-        <Route path="/account" element={<PersonalAccount session={session} onClosed={onClosed}/>}/>
+        <Route path="/account" element={<>{session.demo_session ? <section className="panel"><h2>Test account</h2><p>This browser-only session has no password. Sign out when you finish testing. You cannot recover this guest identity after sign-out.</p></section>:<PersonalAccount session={session} onClosed={onClosed}/>}</>}/>
         <Route path="/help" element={<WorkspaceGuide session={session}/>}/>
         <Route path="*" element={<Navigate to="/" replace/>}/></Routes>}
       {dashboard.dataUpdatedAt>0 && <div className="last-sync"><Check size={14}/>Last sync {localTime(new Date(dashboard.dataUpdatedAt).toISOString(),session.business.timezone)} · {session.business.timezone}</div>}
@@ -178,6 +182,7 @@ export default function App() {
   const navigate=useNavigate();
   const cache=useQueryClient();
   const [codes,setCodes]=useState<string[]>([]);
+  const [invitationRecovery,setInvitationRecovery]=useState<{member:number;codes:string[]}>();
   const [signingOut,setSigningOut]=useState(false),[logoutError,setLogoutError]=useState("");
   const auth=useQuery({queryKey:["session"],queryFn:({signal})=>api<AuthState>("auth/session",undefined,undefined,signal),enabled:!signingOut,retry:false,refetchInterval:q=>q.state.data?.authenticated ? 5000:false,refetchIntervalInBackground:false});
   const session=auth.data?.authenticated ? auth.data : undefined;
@@ -201,18 +206,20 @@ export default function App() {
   if(codes.length) return <main className="status-screen"><Brand/><h1>Save your new recovery codes</h1><p>Keep these single-use codes in a private place. Your sessions have been signed out.</p><ul className="recovery-codes">{codes.map(code=><li key={code}><code>{code}</code></li>)}</ul><button onClick={()=>{setCodes([]);void auth.refetch();}}>I have saved my codes</button></main>;
   if(auth.isError) return <main className="status-screen"><Brand/><h1>Workspace unavailable</h1><p>{errorMessage(auth.error)}</p><button onClick={()=>void auth.refetch()}>Reconnect</button></main>;
   if(auth.isPending) return <main className="status-screen" role="status"><Brand/><p>Connecting to your workspace…</p></main>;
+  if(!session && auth.data?.authenticated===false && auth.data.demo_available && !(window.location.pathname==="/login" && new URLSearchParams(window.location.search).get("owner")==="1")) return <DemoEntry onLogin={s=>{navigate("/",{replace:true});cache.setQueryData(["session"],s);}}/>;
   if(!session && ["","/welcome"].includes(window.location.pathname.replace(/\/$/, ""))) return <Welcome/>;
-  if(!session) return <Auth onLogin={s=>cache.setQueryData(["session"],s)}/>;
+  if(!session) return <Auth onLogin={(s,recovery)=>{setInvitationRecovery(recovery?{member:s.membership_id,codes:recovery}:undefined);navigate("/",{replace:true});cache.setQueryData(["session"],s);}}/>;
   const logout=async()=>{
-    setSigningOut(true);setLogoutError("");
+    setSigningOut(true);setLogoutError("");setInvitationRecovery(undefined);
     try {
       await cache.cancelQueries();
-      await api("auth/logout",{});
+      const signedOut=await api<{authenticated:false;demo_available?:boolean}>("auth/logout",{});
       navigate("/login",{replace:true});
-      cache.setQueryData(["session"],{authenticated:false});
+      cache.setQueryData(["session"],signedOut);
       cache.removeQueries({predicate:q=>q.queryKey[0]!=="session"});
     } catch(error) {setLogoutError(errorMessage(error));}
     finally {setSigningOut(false);}
   };
-  return <>{logoutError && <p role="alert" className="notice">{logoutError}</p>}<Workspace key={sessionScope} session={session} onLogout={logout} day={day} onClosed={()=>{void cache.cancelQueries();navigate("/login",{replace:true});cache.setQueryData(["session"],{authenticated:false});cache.removeQueries({predicate:q=>q.queryKey[0]!=="session"});}} onReplaced={newCodes=>{setCodes(newCodes);cache.setQueryData(["session"],{authenticated:false});cache.removeQueries({predicate:q=>q.queryKey[0]!=="session"});}}/></>;
+  if(window.location.pathname.replace(/\/$/, "")==="/join" && (new URLSearchParams(window.location.hash.slice(1)).has("invite") || new URLSearchParams(window.location.hash.slice(1)).has("demo"))) return <main className="status-screen"><Brand/><h1>You are already signed in</h1><p>Open the shared link in a separate browser or sign out and reopen the original link to join as another person.</p><button onClick={()=>void logout()}>Sign out</button>{logoutError && <p role="alert">{logoutError}</p>}<Link to="/">Return to your workspace</Link></main>;
+  return <>{logoutError && <p role="alert" className="notice">{logoutError}</p>}<Workspace key={sessionScope} invitationCodes={invitationRecovery?.member===session.membership_id?invitationRecovery.codes:[]} onDismissInvitationCodes={()=>setInvitationRecovery(undefined)} session={session} onLogout={logout} day={day} onClosed={()=>{void cache.cancelQueries();navigate("/login",{replace:true});cache.setQueryData(["session"],{authenticated:false});cache.removeQueries({predicate:q=>q.queryKey[0]!=="session"});}} onReplaced={newCodes=>{setCodes(newCodes);cache.setQueryData(["session"],{authenticated:false});cache.removeQueries({predicate:q=>q.queryKey[0]!=="session"});}}/></>;
 }

@@ -60,8 +60,14 @@ function Statement({accounts,refresh,session}:{accounts:Account[];refresh:()=>vo
 }
 
 export function Reconciliation({session,day}:{session:Session;day:string}) {
-  const manager=session.permissions.includes("reconcile"), [tab,setTab]=useState(manager ? "Collections":"Shifts");
-  const [params]=useSearchParams();
+  const manager=session.permissions.includes("reconcile");
+  const [params,setParams]=useSearchParams();
+  const requested=params.get("tab");
+  const tab=requested==="debtors" && session.permissions.includes("credit") ? "Credit" :
+    requested==="creditors" && manager ? "Payables" :
+    manager && ["Collections","Allocations","Accounts","Statements","Shifts"].includes(requested ?? "") ? requested! :
+    manager ? "Collections" : "Shifts";
+  const setTab=(next:string)=>{const updated=new URLSearchParams(params);updated.set("tab",next==="Credit"?"debtors":next==="Payables"?"creditors":next);setParams(updated);};
   const [dates,setDates]=useState({start:params.get("start") || day,end:params.get("end") || day});
   const data=useQuery({queryKey:["reconciliation",...scope(session),dates.start,dates.end],queryFn:({signal})=>api<ReconciliationData>("reconciliation/?start="+dates.start+"&end="+dates.end,undefined,undefined,signal),refetchInterval:5000,retry:1});
   const refresh=()=>{void data.refetch();};
@@ -74,7 +80,7 @@ export function Reconciliation({session,day}:{session:Session;day:string}) {
   const cash=accounts.filter(a=>a.method==="cash");
   const tabs=manager ? ["Collections","Allocations","Accounts","Statements","Payables","Shifts"]:["Shifts"];
   if(session.permissions.includes("credit")) tabs.push("Credit");
-  return <>{manager && <section className="panel ol-money-hub"><div><span className="ol-eyebrow">MONEY MANAGEMENT</span><h2>Send, receive and track business money</h2><p>Record verified payments and transfers between your own accounts. OperiLedger does not yet initiate live bank or M-PESA payments.</p></div><div className="ol-money-grid"><button type="button" className="secondary" onClick={()=>setTab("Collections")}><ArrowDownLeft/> Record money received</button><button type="button" className="secondary" onClick={()=>setTab("Accounts")}><Landmark/> Add or manage accounts</button><button type="button" className="secondary" onClick={()=>setTab("Payables")}><ArrowUpRight/> Record supplier payment</button>{session.permissions.includes("claims") && <Link to="/expenses" className="ol-money-link"><Wallet/> Record money spent</Link>}</div><p className="ol-help"><Smartphone size={16}/> For actual transfers, use your bank or M-PESA first, then record the confirmed payment here. Direct payment integration requires provider approval.</p></section>}{manager && tab!=="Credit" && <Reauth/>}<div className="actions ol-section-tabs">{tabs.map(t=><button key={t} aria-pressed={t===tab} className={t===tab ? "":"secondary"} onClick={()=>setTab(t)}>{t}</button>)}</div>
+  return <>{manager && <section className="panel ol-money-hub"><div><span className="ol-eyebrow">MONEY MANAGEMENT</span><h2>Money, debtors and creditors</h2><p>Record verified payments and transfers between your own accounts. OperiLedger does not yet initiate live bank or M-PESA payments.</p></div><div className="ol-money-grid"><button type="button" className="secondary" onClick={()=>setTab("Collections")}><ArrowDownLeft/> Record money received</button><button type="button" className="secondary" onClick={()=>setTab("Accounts")}><Landmark/> Add or manage accounts</button><button type="button" className="secondary" onClick={()=>setTab("Payables")}><ArrowUpRight/> Record supplier payment</button>{session.permissions.includes("claims") && <Link to="/expenses" className="ol-money-link"><Wallet/> Record money spent</Link>}</div><p className="ol-help"><Smartphone size={16}/> For actual transfers, use your bank or M-PESA first, then record the confirmed payment here. Direct payment integration requires provider approval.</p></section>}{manager && tab!=="Credit" && <Reauth/>}<div className="actions ol-section-tabs">{tabs.map(t=><button key={t} aria-pressed={t===tab} className={t===tab ? "":"secondary"} onClick={()=>setTab(t)}>{t==="Credit"?"Debtors":t==="Payables"?"Creditors":t}</button>)}</div>
   {tab==="Credit" && <Credit session={session}/>}
   {tab==="Allocations" && manager && <AllocationHistory key={dates.start+dates.end} session={session} start={dates.start} end={dates.end} refresh={refresh}/>}
   {tab==="Payables" && manager && <Payables session={session} day={day} accounts={accounts}/>}

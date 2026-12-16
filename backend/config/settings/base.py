@@ -72,3 +72,6 @@ OWNER_SIGNUP_DAILY_LIMIT = min(250, max(1, int(os.environ.get("OWNER_SIGNUP_DAIL
 OWNER_SIGNUP_PROVIDER = os.environ.get("OWNER_SIGNUP_PROVIDER", "resend").strip().lower()
 OWNER_SIGNUP_EMAIL_KEY = os.environ.get("OWNER_SIGNUP_EMAIL_KEY", "")
 OWNER_SIGNUP_FROM = os.environ.get("OWNER_SIGNUP_FROM", "")
+
+# Passwordless test workspaces are disabled by default.
+PUBLIC_DEMO_ENABLED = False

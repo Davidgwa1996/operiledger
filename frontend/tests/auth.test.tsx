@@ -19,15 +19,13 @@ it("sends CSRF proof and waits for MFA before opening the privileged workspace",
   expect(fetcher.mock.calls[0][1].credentials).toBe("same-origin");
 });
 
-it("shows single-use codes after an invitation and keeps a pending employee outside the workspace",async()=>{
-  const login=vi.fn(),fetcher=vi.fn().mockResolvedValue(json({status:"pending",recovery_codes:["synthetic-code-one"]}));
-  vi.stubGlobal("fetch",fetcher);render(<Auth onLogin={login}/>);const user=userEvent.setup();
+it("directs invited staff to their private link without a manual token or role selector",async()=>{
+  const login=vi.fn(),fetcher=vi.fn();vi.stubGlobal("fetch",fetcher);render(<Auth onLogin={login}/>);const user=userEvent.setup();
   await user.click(screen.getByRole("button",{name:"Use an invitation"}));
-  await user.type(screen.getByLabelText("Invitation token"),"test-invitation");await user.type(screen.getByLabelText("Your name"),"Synthetic");
-  await user.type(screen.getByLabelText("Password"),"synthetic passphrase");await user.click(screen.getByRole("button",{name:"Request access"}));
-  expect(await screen.findByText("synthetic-code-one")).toBeInTheDocument();expect(login).not.toHaveBeenCalled();
-  await user.click(screen.getByRole("button",{name:"I have saved my codes"}));expect(screen.queryByText("synthetic-code-one")).not.toBeInTheDocument();
-  expect(screen.getByText(/after the owner approves/)).toBeInTheDocument();
+  expect(screen.getByText(/Ask your business owner to send you a private invitation link/)).toBeInTheDocument();
+  expect(screen.queryByLabelText("Invitation token")).not.toBeInTheDocument();
+  expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+  expect(fetcher).not.toHaveBeenCalled();expect(login).not.toHaveBeenCalled();
 });
 
 it("opens the hosted owner workspace with email and password only",async()=>{

@@ -21,3 +21,9 @@ it("formats negative profit previews correctly",()=>{
   expect(amountFromCents(-125n)).toBe("-1.25");
   expect(amountFromCents(-5n)).toBe("-0.05");
 });
+
+it("offers editable automotive product suggestions without assuming pack size",()=>{
+  expect(presets.find(p=>p.name==="Vulcan 700x")?.units).toContain("pieces");
+  expect(presets.find(p=>p.name==="Grease MP3")?.units).toContain("kilograms");
+  expect(presets.find(p=>p.name==="Brake Fluid")?.units).toContain("litres");
+});

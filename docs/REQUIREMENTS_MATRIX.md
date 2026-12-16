@@ -164,3 +164,11 @@ Each scenario requires synthetic records and an isolated PostgreSQL database. Pr
 ## Optional scope
 
 Advanced bank matching, live banking or M-PESA, Web Push, external email, complex retrospective costing, advanced forecasting, multi-branch transfers, manufacturing workflows, native apps, payroll, statutory tax integrations and subscriptions are future work unless separately verified. Manual reconciliation, in-app notifications and controlled current-period corrections remain mandatory.
+
+### R8 test-only extension (16 December 2026)
+| Item | Source implementation | Remaining evidence |
+|---|---|---|
+| Public fictional test entry and shared staff link | accounts/demo.py, access.py, DemoEntry.tsx | Execute test_public_demo.py, demo-entry.test.tsx and hosted multi-device test |
+| Debtor / creditor navigation and selectors | Credit.tsx, Suppliers.tsx, Reconciliation.tsx | Complete existing credit, payables and browser acceptance suite |
+| Automotive catalog suggestions | ProductPresets.ts, Operations.tsx | Confirm exact grades/packaging against full inventory source; run frontend and actual UX checks |
+| Production protection | Default-off, explicit Railway environment guard, unusable guest passwords and tenant checks | Validate on isolated demo DB, disable switch before real records |

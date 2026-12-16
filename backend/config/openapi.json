@@ -334,8 +334,14 @@
             "pattern": "^[0-9]+(\\.[0-9]+)?$",
             "description": "Buying price per base unit; server multiplies converted quantity and rounds to cents."
           },
-          "new_selling_price": {"type": "string", "description": "Optional new selling price, atomic with receipt; requires price_version."},
-          "price_version": {"type": "integer", "minimum": 1}
+          "new_selling_price": {
+            "type": "string",
+            "description": "Optional new selling price, atomic with receipt; requires price_version."
+          },
+          "price_version": {
+            "type": "integer",
+            "minimum": 1
+          }
         },
         "required": [
           "product_id",
@@ -1581,6 +1587,10 @@
           "co_owner": {
             "type": "boolean",
             "description": "True for co-owner sessions; role is presented as owner for compatible clients."
+          },
+          "demo_session": {
+            "type": "boolean",
+            "description": "True for isolated browser-only public test sessions."
           }
         },
         "required": [
@@ -1609,6 +1619,10 @@
               },
               "enrollment_secret": {
                 "type": "string"
+              },
+              "demo_available": {
+                "type": "boolean",
+                "description": "Public demo is enabled on this environment."
               }
             },
             "required": [
@@ -2096,6 +2110,21 @@
           "email_sent": {
             "type": "boolean",
             "description": "Provider accepted the email request; not proof of inbox delivery. False for copy-only."
+          },
+          "email_delivery": {
+            "type": "string",
+            "enum": [
+              "copy_only",
+              "accepted",
+              "not_configured",
+              "daily_limit",
+              "invalid_request",
+              "authentication_or_ip",
+              "permission_or_ip",
+              "provider_quota",
+              "provider_rejected",
+              "connection_failed"
+            ]
           }
         },
         "required": [
@@ -2105,7 +2134,8 @@
           "expires_at",
           "permissions",
           "link",
-          "email_sent"
+          "email_sent",
+          "email_delivery"
         ],
         "additionalProperties": false
       }
@@ -2422,6 +2452,9 @@
                   "properties": {
                     "authenticated": {
                       "const": false
+                    },
+                    "demo_available": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -13845,7 +13878,7 @@
     "/auth/invitation/accept": {
       "post": {
         "summary": "Accept verified invitation and create account",
-        "description": "Signed-out recipient must verify the invited email in the requesting browser. Server assigns the invited role and grants; the client cannot choose privileges. Invitation is single-use; an existing account cannot be reused by this flow. Recovery codes are private. Privileged production sign-in requires MFA.",
+        "description": "Signed-out recipient must verify the invited email in the requesting browser. Server assigns the invited role and grants; the client cannot choose privileges. Invitation is single-use; an existing account cannot be reused by this flow. Recovery codes are private. Privileged production sign-in requires MFA. Optional open_workspace establishes a session only when the server permits password-only access or the invited role is not privileged.",
         "security": [],
         "parameters": [
           {
@@ -13873,6 +13906,9 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "session": {
+                      "$ref": "#/components/schemas/Session"
                     }
                   },
                   "required": [
@@ -13957,6 +13993,10 @@
                   "name": {
                     "type": "string",
                     "maxLength": 120
+                  },
+                  "open_workspace": {
+                    "type": "boolean",
+                    "description": "When true, establishes a session if the server authentication policy permits it."
                   }
                 },
                 "required": [
@@ -14122,6 +14162,324 @@
           },
           "default": {
             "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/invitation/preview": {
+      "post": {
+        "summary": "Preview a private team invitation",
+        "description": "Read business, assigned role, invited email and expiry for a valid private invitation. Does not send email or consume invitation.",
+        "security": [],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRFToken",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authoritative result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "co_owner",
+                        "manager",
+                        "employee"
+                      ]
+                    },
+                    "business": {
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": "string",
+                      "format": "email"
+                    },
+                    "invited_by": {
+                      "type": "string"
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "role",
+                    "business",
+                    "email",
+                    "invited_by",
+                    "expires_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired invitation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sign out first or CSRF rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "format": "password",
+                    "maxLength": 80,
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "token"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/demo/join": {
+      "post": {
+        "summary": "Join a fictional test workspace; no real account access",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRFToken",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "role"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "business_name": {
+                    "type": "string"
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "owner",
+                      "employee",
+                      "manager"
+                    ]
+                  },
+                  "link": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Authoritative result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/auth/demo/preview": {
+      "post": {
+        "summary": "Preview a time-limited test team link",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRFToken",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "link"
+                ],
+                "properties": {
+                  "link": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authoritative result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "business": {
+                      "type": "string"
+                    },
+                    "owner": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/auth/demo/share": {
+      "post": {
+        "summary": "Create test employee/manager joining link",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRFToken",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [],
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authoritative result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "link": {
+                      "type": "string"
+                    },
+                    "expires_in_hours": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Rejected",
             "content": {
               "application/json": {
                 "schema": {

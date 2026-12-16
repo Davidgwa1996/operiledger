@@ -25,3 +25,11 @@ if os.environ.get("OWNER_SIGNUP_ENABLED") == "1":
     if OWNER_SIGNUP_PROVIDER not in {"brevo", "resend"} or not OWNER_SIGNUP_EMAIL_KEY or not OWNER_SIGNUP_FROM:
         raise ValueError("Owner registration requires a configured verification email provider")
     OWNER_SIGNUP_MODE = "email"
+
+# Railway supplies the environment name. This switch must never work in production.
+if os.environ.get("PUBLIC_DEMO_ENABLED") == "1":
+    if os.environ.get("RAILWAY_ENVIRONMENT_NAME") not in {"staging", "demo"}:
+        raise ValueError("Public demo is permitted only in a staging or demo Railway environment")
+    if OWNER_SIGNUP_MODE != "disabled":
+        raise ValueError("Disable verified owner registration before public testing")
+    PUBLIC_DEMO_ENABLED = True

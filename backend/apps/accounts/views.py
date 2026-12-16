@@ -14,7 +14,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 
 from apps.business.models import BusinessLogo
 
-from .access import PRIVILEGED_ROLES, password_only_auth, permissions_for, require
+from .access import PRIVILEGED_ROLES, demo_member, password_only_auth, permissions_for, require
 from .factors import audit, consume_recovery, consume_totp, enrollment_secret, recovery_codes
 from .http import endpoint, payload, string
 from .models import Membership, User
@@ -24,6 +24,7 @@ from .throttle import allow_attempt
 def session_document(member):
     return {
         "authenticated": True,
+        **({"demo_session": True, "local_password_only": True} if demo_member(member) else {}),
         **({"local_password_only": True} if password_only_auth() else {}),
         "membership_id": member.pk,
         "role": "owner" if member.role == Membership.Role.CO_OWNER else member.role,
@@ -67,12 +68,12 @@ def factor(user, member, code):
 @ensure_csrf_cookie
 def session(request):
     if not request.user.is_authenticated:
-        return JsonResponse({"authenticated": False})
+        return JsonResponse({"authenticated": False, **({"demo_available": True} if settings.PUBLIC_DEMO_ENABLED else {})})
     try:
         member = require(request)
     except PermissionDenied:
         logout(request)
-        return JsonResponse({"authenticated": False})
+        return JsonResponse({"authenticated": False, **({"demo_available": True} if settings.PUBLIC_DEMO_ENABLED else {})})
     return JsonResponse(session_document(member))
 
 
@@ -133,7 +134,7 @@ def sign_in(request):
 @endpoint("POST")
 def sign_out(request):
     logout(request)
-    return JsonResponse({"authenticated": False})
+    return JsonResponse({"authenticated": False, **({"demo_available": True} if settings.PUBLIC_DEMO_ENABLED else {})})
 
 
 @endpoint("POST")

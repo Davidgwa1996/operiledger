@@ -43,6 +43,7 @@ export function Amount({name="amount",label="Amount",value}:{name?:string;label?
 export function Reauth() {
   const session=useQueryClient().getQueryData<AuthState>(["session"]);
   const localPassword=session?.authenticated && session.local_password_only;
+  if(session?.authenticated && session.demo_session)return null;
   return <details className="panel"><summary>Confirm identity for privileged changes</summary><CommandForm endpoint="auth/reauth" noKey label="Confirm identity">
     <label>Password<input required type="password" name="password" autoComplete="current-password"/></label>{!localPassword && <label>Authentication code<input required name="code" autoComplete="one-time-code"/></label>}
   </CommandForm></details>;

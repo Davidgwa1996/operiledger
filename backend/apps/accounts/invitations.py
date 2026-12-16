@@ -7,6 +7,7 @@ from time import time
 from urllib.parse import urlsplit
 
 from django.conf import settings
+from django.contrib.auth import login
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.validators import validate_email
@@ -15,12 +16,12 @@ from django.http import JsonResponse
 from django.utils import timezone
 
 from . import signup
-from .access import MANAGER_GRANTS, OWNER_ROLES, can, require
+from .access import MANAGER_GRANTS, OWNER_ROLES, PRIVILEGED_ROLES, can, demo_member, password_only_auth, require
 from .factors import audit, digest, recovery_codes
 from .http import endpoint, payload, string
 from .models import Invitation, Membership, User
 from .throttle import allow_attempt
-from .views import limited
+from .views import limited, session_document
 
 
 def allowed(issuer, role):
@@ -60,17 +61,21 @@ def email_ready():
                 and settings.OWNER_SIGNUP_EMAIL_KEY and settings.OWNER_SIGNUP_FROM)
 
 
-def send(email, subject, message, html=None):
-    if not email_ready() or not signup.reserve_delivery():
-        return False
+def delivery_status(email, subject, message, html=None):
+    if not email_ready():
+        return "not_configured"
+    if not signup.reserve_delivery():
+        return "daily_limit"
     try:
         if html:
             signup.send_message(email, subject, message, html=html)
         else:
             signup.send_message(email, subject, message)
+    except signup.EmailDeliveryError as exc:
+        return str(exc)
     except OSError:
-        return False
-    return True
+        return "connection_failed"
+    return "accepted"
 
 
 def row(invite):
@@ -87,10 +92,12 @@ def create(request):
     delivery = string(data, "delivery", 10)
     if delivery not in {"copy", "email"}:
         raise ValidationError("Choose copy link or send email.")
+    actor = require(request, "employees", recent=True)
+    if demo_member(actor):
+        raise PermissionDenied("Use the test workspace sharing link.")
     if not email_ready():
         raise ValidationError("Configure the email provider before issuing verified invitations.")
     website = origin(request)
-    actor = require(request, "employees", recent=True)
     if not allowed(actor, role):
         raise PermissionDenied("You may not invite that role.")
     grants = data.get("permissions", [])
@@ -115,19 +122,22 @@ def create(request):
                                            verified_flow=True, grants=sorted(set(grants)))
         audit(actor, "invited", invitee_role=role, invitation_id=invite.pk)
     link = website + "/join#invite=" + token
-    sent = False
+    delivery_result = "copy_only"
     if delivery == "email":
         label = {"co_owner": "Co-owner", "manager": "Administrator", "employee": "Employee"}[role]
-        message = (f"You have been invited to {actor.business.name} as {label}.\n\n"
+        inviter = actor.user.name or "Business management"
+        message = (f"{inviter} has invited you to {actor.business.name} as {label}.\n\n"
                    f"Accept invitation: {link}\n\nThe link expires in 48 hours. Verify your email and create a password. "
                    "If unexpected, ignore it. Never forward an invitation.")
         html = (f"<h2>Join {escape(actor.business.name)} on OperiLedger</h2><p>Role: {label}</p>"
+                f"<p>Invited by: {escape(inviter)}</p>"
                 f'<p><a href="{escape(link, quote=True)}" style="background:#2563eb;color:#fff;padding:12px;'
                 'border-radius:6px;text-decoration:none">Accept invitation</a></p>'
                 '<p>This private link expires in 48 hours. Verify your email and create your password. '
                 'If unexpected, ignore this message. Never forward the invitation.</p>')
-        sent = send(email, "Accept your OperiLedger invitation", message, html=html)
-    return JsonResponse({**row(invite), "link": link, "email_sent": sent}, status=201)
+        delivery_result = delivery_status(email, "Accept your OperiLedger invitation", message, html=html)
+    return JsonResponse({**row(invite), "link": link, "email_sent": delivery_result == "accepted",
+                         "email_delivery": delivery_result}, status=201)
 
 
 def visible(actor):
@@ -176,6 +186,19 @@ def anonymous(request):
 
 
 @endpoint("POST")
+def preview(request):
+    anonymous(request)
+    data = payload(request, ("token",))
+    token = string(data, "token", 80)
+    if not allow_attempt(request, "team-preview:" + digest("invite-limit", token), account_limit=20):
+        return limited()
+    invite = valid_invite(token)
+    return JsonResponse({"business": invite.business.name, "role": invite.role, "email": invite.email,
+                         "invited_by": invite.issued_by.user.name or "Business management",
+                         "expires_at": invite.expires_at.isoformat()})
+
+
+@endpoint("POST")
 def start(request):
     anonymous(request)
     data = payload(request, ("token", "email"))
@@ -189,8 +212,11 @@ def start(request):
     code = signup.generate_email_code()
     nonce = secrets.token_urlsafe(24)
     request.session.pop("team_invite_challenge", None)
-    if not send(email, "Verify your OperiLedger invitation", f"Your verification code is {code}. "
-                "Enter it in the same browser within 20 minutes. Do not share it."):
+    delivery_result = delivery_status(email, "Verify your OperiLedger invitation", f"Your verification code is {code}. "
+                                      "Enter it in the same browser within 20 minutes. Do not share it.")
+    if delivery_result == "daily_limit":
+        return JsonResponse({"detail": "Today's email limit has been reached. Try tomorrow."}, status=429)
+    if delivery_result != "accepted":
         return JsonResponse({"detail": "Email delivery unavailable. Ask your owner or try later."}, status=503)
     request.session["team_invite_challenge"] = {"id": invite.pk, "nonce": nonce,
         "hash": digest("team-code", f"{invite.pk}:{nonce}:{code}"), "expires": int(time()) + 1200}
@@ -201,7 +227,9 @@ def start(request):
 @endpoint("POST")
 def accept(request):
     anonymous(request)
-    data = payload(request, ("token", "email", "code", "password"), ("name",))
+    data = payload(request, ("token", "email", "code", "password"), ("name", "open_workspace"))
+    if "open_workspace" in data and type(data["open_workspace"]) is not bool:
+        raise ValidationError("Invalid workspace option.")
     token = string(data, "token", 80)
     email = string(data, "email", 254).lower()
     code = string(data, "code", 6)
@@ -222,7 +250,7 @@ def accept(request):
         if (invite.used_at or invite.revoked_at or invite.expires_at <= timezone.now()
                 or not allowed(issuer, invite.role) or invite.email != email):
             raise ValidationError("Invitation unavailable. Ask your owner for a new one.")
-        name = string(data, "name", 120) if data.get("name") else email.split("@", 1)[0][:120]
+        name = string(data, "name", 120) if data.get("open_workspace") or data.get("name") else email.split("@", 1)[0][:120]
         validate_password(password, User(email=email, name=name))
         try:
             with transaction.atomic():
@@ -235,5 +263,15 @@ def accept(request):
         invite.save(update_fields=["used_at"])
         audit(issuer, "invitation_accepted", subject=user, invitation_id=invite.pk, role=member.role)
         codes = recovery_codes(user)
+        result = {"status": "approved", "recovery_codes": codes}
+        if data.get("open_workspace") and (password_only_auth() or member.role not in PRIVILEGED_ROLES):
+            login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+            request.session["membership_id"] = member.pk
+            request.session["membership_version"] = member.session_version
+            request.session["mfa_verified_at"] = 0
+            request.session["local_password_only"] = password_only_auth()
+            request.session["reauth_at"] = time()
+            result["session"] = session_document(member)
+            audit(member, "signed_in")
     request.session.pop("team_invite_challenge", None)
-    return JsonResponse({"status": "approved", "recovery_codes": codes}, status=201)
+    return JsonResponse(result, status=201)

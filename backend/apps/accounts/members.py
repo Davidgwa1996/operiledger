@@ -9,7 +9,7 @@ from django.db import IntegrityError, transaction
 from django.http import JsonResponse
 from django.utils import timezone
 
-from .access import MANAGER_GRANTS, OWNER_ROLES, can, require
+from .access import MANAGER_GRANTS, OWNER_ROLES, can, demo_member, require
 from .factors import audit, digest, recovery_codes
 from .http import endpoint, payload, string
 from .models import Invitation, Membership, User
@@ -28,6 +28,8 @@ def member_document(member):
 @transaction.atomic
 def invite(request):
     actor = require(request, "employees", recent=True)
+    if demo_member(actor):
+        raise PermissionDenied("Use the test workspace sharing link.")
     data = payload(request, ("email", "role"))
     email = string(data, "email", 254).lower()
     validate_email(email)

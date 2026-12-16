@@ -107,3 +107,7 @@ Working baseline for 4 December 2026. Release is **blocked**. The workspace star
 | 13–15 | Production actions and operational acceptance await the operator. | Explicit deployment approval, restore drill, device checks, owner acceptance and accountant review. |
 
 Before resuming, inspect the worktree, matrix and test evidence. Record the exact command, execution time, runtime, outcome and remaining gaps when promoting a phase. A design document establishes a contract. Verification requires executing the relevant acceptance checks against that contract.
+
+## 16 December 2026 — R8 public testing candidate
+
+Passwordless fictional workspace entry and staff links added; existing ledger-based debt registers surfaced, and automotive catalog expanded. See [R8 public test release](R8_PUBLIC_TEST.md) for test boundary, limitations and executed source checks. Full isolated PostgreSQL and frontend validation, hosted acceptance and protected production rollout remain blocked pending execution; no hosting action performed.

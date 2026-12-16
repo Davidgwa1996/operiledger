@@ -1,8 +1,11 @@
 from django.urls import path
 
-from . import invitations, members, personal, signup, views
+from . import demo, invitations, members, personal, signup, views
 
 urlpatterns = [
+    path("auth/demo/preview", demo.preview),
+    path("auth/demo/share", demo.share),
+    path("auth/demo/join", demo.join),
     path("auth/owner-signup", signup.availability),
     path("auth/owner-signup/start", signup.start),
     path("auth/owner-signup/enroll", signup.enroll),
@@ -18,6 +21,7 @@ urlpatterns = [
     path("auth/team-invitations", invitations.create),
     path("auth/team-invitations/list", invitations.list_pending),
     path("auth/team-invitations/<int:invite_id>/revoke", invitations.revoke),
+    path("auth/invitation/preview", invitations.preview),
     path("auth/invitation/start", invitations.start),
     path("auth/invitation/accept", invitations.accept),
     path("auth/register", members.register),

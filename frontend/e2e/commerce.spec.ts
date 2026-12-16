@@ -182,7 +182,7 @@ test("landed fuel costs, operating profit, claim review and independent collecti
   await expect(page.getByRole("listitem").filter({has:page.getByText("operating profit", {exact:true})})).toContainText("KES 13,000.00");
   await saveEvidence(page, "profit-and-loss");
   await nav.getByRole("link", {name:"Cash & shifts"}).click();
-  await page.getByRole("button", {name:"Payables",exact:true}).click();
+  await page.getByRole("button", {name:"Creditors",exact:true}).click();
   await page.getByLabel("Supplier name").fill("Kijani Supply");
   await confirmAction(page, page.getByRole("button", {name:"Add supplier"}), "reconciliation/suppliers/");
   const invoice = page.locator("form").filter({has:page.getByRole("button", {name:"Link supplier invoice"})});

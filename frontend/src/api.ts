@@ -2,6 +2,7 @@ export type Session = {
   authenticated: true;
   local_password_only?: boolean;
   co_owner?: boolean;
+  demo_session?: boolean;
   membership_id: number;
   role: "owner" | "manager" | "employee";
   permissions: string[];
@@ -9,7 +10,7 @@ export type Session = {
   business: { id: string; name: string; currency: string; timezone: string; has_logo?:boolean };
 };
 
-export type AuthState = Session | { authenticated: false; mfa_required?: boolean; enrollment_secret?: string };
+export type AuthState = Session | { authenticated: false; demo_available?: boolean; mfa_required?: boolean; enrollment_secret?: string };
 export type Product = {
   id: string; sku: string; name: string; unit: string; price: string; price_version: number;
   tracks_stock: boolean; quantity_precision: number; available: string | null;
